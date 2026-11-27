@@ -58,7 +58,7 @@ ul.f li i{font-style:normal;color:var(--t);font-weight:600;display:block;margin-
 <a class="back" href="../#tools">← Флешка</a>
 <h1>Качалка <span>VALPOD</span></h1>
 <p class="lead">Вставляешь ссылку на видео, выбираешь папку проекта, жмёшь «Скачать». Файл сразу в REF, готовый для монтажа.</p>
-<div class="tags"><span class="tg c">для Mac</span><span class="tg">бесплатно</span><span class="tg">YouTube · Instagram · TikTok · Vimeo · Pinterest · X · VK</span></div>
+<div class="tags"><span class="tg c">Mac · Windows (бета)</span><span class="tg">бесплатно</span><span class="tg">YouTube · Instagram · TikTok · Одноклассники · VK · Vimeo · X</span></div>
 <div class="pv"><video src="../img/tools/kachalka.mp4" poster="../img/tools/kachalka.jpg" muted loop playsinline autoplay></video></div>
 
 <h2>Что умеет</h2>
@@ -70,31 +70,32 @@ ul.f li i{font-style:normal;color:var(--t);font-weight:600;display:block;margin-
 </ul>
 
 <h2>Как поставить</h2>
-<div class="card">
-<span class="pick">способ 1 · рекомендую</span>
-<b>Одной строкой в Терминале</b>
-<p>Открой Терминал (<kbd>⌘</kbd> + <kbd>Пробел</kbd>, набери «Терминал»), вставь строку и нажми <kbd>Enter</kbd>. Так macOS не ругается на неизвестного разработчика.</p>
-<div class="cmd"><code id="one">curl -fsSL https://valpod87.github.io/fleshka/kachalka/install.sh | bash</code><button class="btn p" id="cp" data-ev="copy" data-it="Качалка: команда">Скопировать</button></div>
+<div class="card" style="border-color:var(--c)">
+<b>Подойдёт, если: 🍏 у тебя Mac или ✳️ у тебя есть Claude</b>
+<p>Есть Claude — ставь через него, это работает и на Mac, и на Windows. Нет Claude, но есть Mac — ставь вручную одной строкой.</p>
 </div>
 <div class="card">
-<span class="pick">способ 2</span>
-<b>Скачать архив</b>
-<ol>
-<li>Скачай архив и распакуй двойным кликом.</li>
-<li>Перетащи «Качалка VALPOD» в папку «Программы».</li>
-<li>Первый запуск: <b>правый клик → «Открыть» → «Открыть»</b>. Если macOS всё равно не пускает: «Системные настройки» → «Конфиденциальность и безопасность» → внизу «Всё равно открыть».</li>
-</ol>
-<div class="btns"><a class="btn s" href="Kachalka-VALPOD.zip" download data-ev="zip" data-it="Качалка VALPOD">↓ Скачать ZIP · 0,3 МБ</a></div>
-</div>
-<div class="card">
-<span class="pick">способ 3 · через Claude</span>
+<span class="pick">✳️ через Claude · Mac и Windows</span>
 <b>Скилл: Claude поставит сам</b>
 <ol>
-<li>Скачай скилл и загрузи его в Claude: <b>«Настроить» → «Навыки» (Skills) → «+» → загрузить файл</b>. Работает и на бесплатном плане, если включено создание файлов.</li>
-<li>Напиши Claude: <b>«поставь качалку»</b>.</li>
-<li>В Claude Code на Маке или с доступом к компьютеру Claude поставит всё сам. В обычном чате он даст строку из способа 1 и подскажет, куда её вставить.</li>
+<li>Скачай скилл.</li>
+<li>Загрузи его в Claude: <b>«Настроить» → «Навыки» (Skills) → «+» → загрузить файл</b>. Работает и на бесплатном плане, если включено создание файлов.</li>
+<li>Напиши Claude: <b>«поставь качалку»</b>. В Claude Code или с доступом к компьютеру он поставит всё сам. В обычном чате даст одну строку и подскажет, куда её вставить.</li>
 </ol>
-<div class="btns"><a class="btn s" href="kachalka-skill.zip" download data-ev="skill" data-it="Качалка: скилл">↓ Скачать скилл · 3 КБ</a></div>
+<div class="btns"><a class="btn s" href="kachalka-skill.zip" download data-ev="skill" data-it="Качалка: скилл">↓ Скачать скилл · 4 КБ</a></div>
+</div>
+<div class="card">
+<span class="pick">🍏 вручную · Mac</span>
+<b>Одной строкой в Терминале</b>
+<p>Открой Терминал (<kbd>⌘</kbd> + <kbd>Пробел</kbd>, набери «Терминал»), вставь строку и нажми <kbd>Enter</kbd>. Дождись «Готово!» — Качалка откроется сама.</p>
+<div class="cmd"><code id="one">curl -fsSL https://valpod87.github.io/fleshka/kachalka/install.sh | bash</code><button class="btn p cpb" data-src="one" data-ev="copy" data-it="Качалка: команда">Скопировать</button></div>
+<p style="margin-top:10px">Без Терминала: <a href="Kachalka-VALPOD.zip" download data-ev="zip" data-it="Качалка VALPOD">скачай архив</a>, перетащи «Качалка VALPOD» в «Программы», первый запуск — правый клик → «Открыть».</p>
+</div>
+<div class="card">
+<span class="pick">🪟 вручную · Windows · бета</span>
+<b>Одной строкой в PowerShell</b>
+<p>«Пуск» → набери «PowerShell» → открой, вставь строку и нажми <kbd>Enter</kbd>. Дождись зелёного «Done!» — Качалка откроется сама, а на рабочем столе появится ярлык.</p>
+<div class="cmd"><code id="win">irm https://valpod87.github.io/fleshka/kachalka/install.ps1 | iex</code><button class="btn p cpb" data-src="win" data-ev="copy" data-it="Качалка: команда Windows">Скопировать</button></div>
 </div>
 
 <h2>Первый запуск</h2>
@@ -103,8 +104,9 @@ ul.f li i{font-style:normal;color:var(--t);font-weight:600;display:block;margin-
 <li>macOS спросит доступ к «Рабочему столу». Разреши: так Качалка находит папки проектов.</li>
 <li>Когда всё встанет, Качалка откроется в браузере. Иконку можно добавить в Dock.</li>
 <li>Для Instagram выбери в «Вход в аккаунты» браузер, где ты залогинен. macOS спросит пароль от связки ключей, нажми «Разрешать всегда».</li>
+<li>На Windows всё то же, только установка идёт в окне PowerShell, а запуск — ярлыком «Kachalka VALPOD» на рабочем столе.</li>
 </ol>
-<p class="note">Если папок с REF на Рабочем столе нет, видео ляжет в «Загрузки / Качалка VALPOD». Нужна macOS 11 или новее. Качалка работает только у тебя на Маке, ничего никуда не отправляет и сама выключается после 3 часов простоя.</p>
+<p class="note">Если папок с REF на Рабочем столе нет, видео ляжет в «Загрузки / Качалка VALPOD». Нужна macOS 11 или новее. Качалка работает только у тебя на компьютере, ничего никуда не отправляет и сама выключается после 3 часов простоя.</p>
 <div class="btns"><a class="btn s" href="kachalka://open" data-ev="link" data-it="Качалка: открыть">Уже стоит? Открыть Качалку ↗</a></div>
 
 <h2>Что-то не работает</h2>
@@ -112,9 +114,9 @@ ul.f li i{font-style:normal;color:var(--t);font-weight:600;display:block;margin-
 </div>
 <div class="toast" id="toast">Скопировано</div>
 <script>
-document.getElementById('cp').onclick=function(){var t=document.getElementById('one').textContent,d=function(){var e=document.getElementById('toast');e.classList.add('on');setTimeout(function(){e.classList.remove('on')},1800)};
+document.querySelectorAll('.cpb').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.src).textContent,d=function(){var e=document.getElementById('toast');e.classList.add('on');setTimeout(function(){e.classList.remove('on')},1800)};
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(d,function(){f()});else f();
- function f(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');d()}catch(e){}a.remove()}};
+ function f(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');d()}catch(e){}a.remove()}}});
 </script>
 <script src="../stats.js" defer></script>
 </body>
