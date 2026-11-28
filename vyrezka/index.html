@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вырезка VALPOD</title>
+<meta name="description" content="Генератор эффекта tracked cutout: кусок кадра вырезается, увеличивается и едет вместе с телом или предметом. Несколько масок, маска от руки, стили, экспорт MP4.">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#07090b;--panel:#0e1317;--line:#1d262c;--text:#e8eef1;--mute:#7d8a92;--cyan:#33D6F0;--red:#ff4d5e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 Inter,system-ui,sans-serif}
+#app{display:grid;grid-template-columns:1fr 320px;height:100vh}
+#left{display:grid;grid-template-rows:1fr auto;min-width:0;min-height:0}
+#stage{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#020303;min-height:0}
+#wrap{position:relative;display:none}
+#wrap canvas{display:block;border-radius:6px}
+#view{box-shadow:0 0 0 1px #161d22}
+#ov{position:absolute;left:0;top:0;touch-action:none}
+#empty{color:var(--mute);text-align:center;max-width:320px}
+#empty b{display:block;font:700 15px Unbounded,sans-serif;color:var(--text);margin-bottom:8px}
+#busy{position:absolute;left:16px;top:14px;font:11px "JetBrains Mono",monospace;color:var(--cyan);text-shadow:0 0 6px #000}
+#hint{position:absolute;left:16px;bottom:12px;font:11px "JetBrains Mono",monospace;color:#56636b;pointer-events:none}
+#bar{display:grid;grid-template-columns:auto auto auto 1fr auto;gap:8px;align-items:center;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line)}
+#bar button{width:auto;padding:7px 11px;font-size:13px;border-radius:9px}
+#tl{height:30px;width:100%;display:block;cursor:pointer;touch-action:none;border-radius:6px}
+#tcode{font:11px "JetBrains Mono",monospace;color:var(--mute);min-width:92px;text-align:right}
+#panel{background:var(--panel);border-left:1px solid var(--line);padding:16px 16px 12px;display:flex;flex-direction:column;gap:13px;overflow-y:auto}
+h1{font:700 17px Unbounded,sans-serif;margin:0}
+h1 span{color:var(--cyan)}
+.sub{color:var(--mute);font-size:12px;margin-top:2px}
+.step{font:400 10px "JetBrains Mono",monospace;color:var(--cyan);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+.drop{border:1px dashed #2c3a43;border-radius:12px;padding:12px 12px;text-align:center;color:var(--mute);cursor:pointer;transition:.15s;font-size:12px}
+.drop:hover,.drop.on{border-color:var(--cyan);color:var(--text)}
+.drop b{display:block;color:var(--text);font-weight:600;margin-bottom:2px;font-size:13px}
+#prog{height:3px;background:#1a2329;border-radius:2px;overflow:hidden;margin-top:8px}
+#prog i{display:block;height:100%;width:0;background:var(--cyan)}
+button{width:100%;padding:11px;border-radius:12px;border:1px solid #26313a;background:#151c21;color:var(--text);font:600 14px Inter,sans-serif;cursor:pointer;transition:.15s}
+button:hover:not(:disabled){border-color:#3a4a55}
+button.go{background:var(--cyan);border-color:var(--cyan);color:#041014}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:8px;font-size:12px;font-weight:500}
+.note{color:var(--mute);font-size:12px}
+.note.warn{color:#ffb14d}
+.row{display:grid;grid-template-columns:96px 1fr 40px;gap:8px;align-items:center;margin-bottom:7px;color:#c4cdd2;font-size:12px}
+.row input[type=range]{accent-color:var(--cyan);width:100%}
+.row output{font:11px "JetBrains Mono",monospace;color:var(--mute);text-align:right}
+.seg{display:flex;gap:6px}
+.seg button{padding:9px 6px;font-size:12px;font-weight:500}
+.seg button.on{border-color:var(--cyan);color:var(--cyan)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.chips button{width:auto;padding:7px 11px;font-size:12px;font-weight:500}.chips button.on{border-color:var(--cyan);color:var(--cyan)}.chips button.pen.on{background:var(--cyan);color:#041014}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.foot{margin-top:auto;color:#56636b;font-size:11px;padding-top:6px}
+.foot a{color:var(--cyan)}
+@media (max-width:860px){#app{grid-template-columns:1fr;height:auto}#left{height:72vh}#panel{border-left:0}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="stage">
+      <div id="empty"><b>Вырезка VALPOD</b>Загрузи видео справа. Обведи куски кадра рамкой или от руки — они увеличатся и поедут вместе с телом или предметом.</div>
+      <div id="wrap"><canvas id="view"></canvas><canvas id="ov"></canvas></div>
+      <div id="busy"></div>
+      <div id="hint"></div>
+    </div>
+    <div id="bar">
+      <button id="bPrev" title="Кадр назад (←)">◀</button>
+      <button id="bPlay" title="Пробел">▶</button>
+      <button id="bNext" title="Кадр вперёд (→)">▶▏</button>
+      <canvas id="tl"></canvas>
+      <div id="tcode">—</div>
+    </div>
+  </div>
+  <div id="panel">
+    <div><h1>Вырезка <span>VALPOD</span></h1><div class="sub">кусок кадра в другой крупности, приклеен к движению</div></div>
+
+    <div>
+      <div class="step">1 · Видео</div>
+      <div class="drop" id="dVid"><b>Загрузить видео</b>перетащи или нажми · до 30 секунд</div>
+      <input type="file" id="fVid" accept="video/*" hidden>
+      <div id="prog"><i></i></div>
+      <div class="note" id="vInfo" style="margin-top:6px"></div>
+    </div>
+
+    <div>
+      <div class="step">2 · Маски</div>
+      <div class="chips" id="chips"></div>
+      <div class="seg"><button id="mBody" class="on">Тело</button><button id="mObj">Предмет</button></div>
+      <div class="note" id="mNote" style="margin:7px 0 9px"></div>
+      <div class="row"><span>Зона слежения</span><input type="range" id="zone" min="0.8" max="2.2" step="0.05" value="1.2"><output id="zoneO"></output></div>
+      <button class="go" id="bTrack">Трекать</button>
+      <div class="two" style="margin-top:6px"><button class="sm" id="bKeyDel" disabled>Убрать ключ</button><button class="sm" id="bReset" disabled>Сбросить трекинг</button></div>
+      <button class="sm" id="bDel" style="margin-top:6px">Удалить маску</button>
+      <div class="note" id="tInfo" style="margin-top:7px"></div>
+    </div>
+
+    <div>
+      <div class="step" id="st3">3 · Вырезка</div>
+      <div class="row"><span>Масштаб</span><input type="range" id="scale" min="0.5" max="4" step="0.05" value="1.6"><output id="scaleO"></output></div>
+      <div class="row"><span>Поворот</span><input type="range" id="rot" min="-180" max="180" step="1" value="0"><output id="rotO"></output></div>
+      <div class="row"><span>Сдвиг ↔</span><input type="range" id="ox" min="-3" max="3" step="0.02" value="0"><output id="oxO"></output></div>
+      <div class="row"><span>Сдвиг ↕</span><input type="range" id="oy" min="-3" max="3" step="0.02" value="0"><output id="oyO"></output></div>
+      <div class="row"><span>Высота (Z)</span><input type="range" id="z" min="0" max="1" step="0.02" value="0"><output id="zO"></output></div>
+      <div class="seg" id="shSeg" style="margin:2px 0 9px"><button id="shRect" class="on">Прямоугольник</button><button id="shOval">Овал</button></div>
+      <div class="note" style="margin:2px 0 6px">Стиль внутри вырезки</div>
+      <div class="chips" id="fxChips"></div>
+      <div class="row"><span>Сила стиля</span><input type="range" id="amt" min="0" max="1" step="0.02" value="1"><output id="amtO"></output></div>
+      <div class="row"><span>Мягкость края</span><input type="range" id="feather" min="0" max="15" step="0.5" value="0"><output id="featherO"></output></div>
+      <div class="row"><span>Кайма</span><input type="range" id="border" min="0" max="10" step="0.5" value="0"><output id="borderO"></output></div>
+      <div class="row"><span>Тень</span><input type="range" id="shadow" min="0" max="0.8" step="0.05" value="0"><output id="shadowO"></output></div>
+      <div class="row"><span>Сглаживание</span><input type="range" id="smooth" min="0" max="4" step="0.25" value="1"><output id="smoothO"></output></div>
+    </div>
+
+    <div>
+      <div class="step">4 · Забрать</div>
+      <button class="go" id="bMp4">Скачать MP4</button>
+      <button class="sm" id="bPng" style="margin-top:6px">Только вырезка — PNG с прозрачностью (zip)</button>
+      <div class="note" id="eInfo" style="margin-top:7px"></div>
+    </div>
+
+    <div class="foot">Идея эффекта — <a href="https://www.instagram.com/p/DgHD37IgPir/">@seanreimuth</a>. Генератор — <a href="https://t.me/valpod87">VALPOD</a>. Демо-ролик — Intel sample-videos, CC BY 4.0.</div>
+  </div>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+// ---------- download ----------
+let dl = null;
+try { window.claude?.use?.('downloads').then(d => dl = d).catch(() => {}); } catch (e) {}
+async function saveFile(name, blob) {
+  if (window.__saveHook) return window.__saveHook(name, blob);
+  if (dl) { try { await dl.save({ filename: name, data: blob }); return; } catch (e) { if (e?.code === 'declined') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// ---------- 3x3 math (row-major) ----------
+const I3 = () => [1, 0, 0, 0, 1, 0, 0, 0, 1];
+function mul3(a, b) { const r = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]; return r; }
+function inv3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return null;
+  return [A / det, (c * h - b * i) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, (c * d - a * f) / det, C / det, (b * g - a * h) / det, (a * e - b * d) / det];
+}
+function ap(H, x, y) { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
+function apQuad(H, q) { const r = new Array(8); for (let k = 0; k < 4; k++) { const p = ap(H, q[k * 2], q[k * 2 + 1]); r[k * 2] = p[0]; r[k * 2 + 1] = p[1]; } return r; }
+function solve(A, b, n) {
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]) > Math.abs(A[p * n + c])) p = r;
+    if (Math.abs(A[p * n + c]) < 1e-10) return null;
+    if (p !== c) { for (let k = 0; k < n; k++) { const t = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = t; } const t = b[c]; b[c] = b[p]; b[p] = t; }
+    for (let r = c + 1; r < n; r++) { const f = A[r * n + c] / A[c * n + c]; if (!f) continue; for (let k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k]; b[r] -= f * b[c]; }
+  }
+  const x = new Array(n);
+  for (let r = n - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < n; k++) s -= A[r * n + k] * x[k]; x[r] = s / A[r * n + r]; }
+  return x;
+}
+function normT(P, idx) { let cx = 0, cy = 0; const n = idx.length; for (const i of idx) { cx += P[i][0]; cy += P[i][1]; } cx /= n; cy /= n; let d = 0; for (const i of idx) d += Math.hypot(P[i][0] - cx, P[i][1] - cy); d = d / n || 1; const s = Math.SQRT2 / d; return [s, 0, -s * cx, 0, s, -s * cy, 0, 0, 1]; }
+function fitHomo(src, dst, idx) {
+  if (idx.length < 4) return null;
+  const Ts = normT(src, idx), Td = normT(dst, idx), A = new Float64Array(64), b = new Float64Array(8), row = new Float64Array(8);
+  const acc = (rhs) => { for (let i = 0; i < 8; i++) { if (!row[i]) continue; b[i] += row[i] * rhs; for (let j = 0; j < 8; j++) A[i * 8 + j] += row[i] * row[j]; } };
+  for (const i of idx) {
+    const x = Ts[0] * src[i][0] + Ts[2], y = Ts[4] * src[i][1] + Ts[5], u = Td[0] * dst[i][0] + Td[2], v = Td[4] * dst[i][1] + Td[5];
+    row.fill(0); row[0] = x; row[1] = y; row[2] = 1; row[6] = -u * x; row[7] = -u * y; acc(u);
+    row.fill(0); row[3] = x; row[4] = y; row[5] = 1; row[6] = -v * x; row[7] = -v * y; acc(v);
+  }
+  const h = solve(Array.from(A), Array.from(b), 8); if (!h) return null;
+  const Tdi = inv3(Td); if (!Tdi) return null;
+  const H = mul3(Tdi, mul3([...h, 1], Ts)); if (Math.abs(H[8]) < 1e-12) return null;
+  return H.map(v => v / H[8]);
+}
+function fitSim(src, dst, idx) {
+  const n = idx.length; if (n < 2) return null;
+  let sx = 0, sy = 0, dx = 0, dy = 0; for (const i of idx) { sx += src[i][0]; sy += src[i][1]; dx += dst[i][0]; dy += dst[i][1]; }
+  sx /= n; sy /= n; dx /= n; dy /= n;
+  let a = 0, b = 0, den = 0;
+  for (const i of idx) { const x = src[i][0] - sx, y = src[i][1] - sy, u = dst[i][0] - dx, v = dst[i][1] - dy; a += x * u + y * v; b += x * v - y * u; den += x * x + y * y; }
+  if (den < 1e-9) return null; a /= den; b /= den;
+  return [a, -b, dx - a * sx + b * sy, b, a, dy - b * sx - a * sy, 0, 0, 1];
+}
+let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function ransac(src, dst, fit, k, thr, iters) {
+  const n = src.length; if (n < k) return null;
+  const all = [...Array(n).keys()], t2 = thr * thr;
+  const count = H => { const inl = []; for (let i = 0; i < n; i++) { const p = ap(H, src[i][0], src[i][1]), ex = p[0] - dst[i][0], ey = p[1] - dst[i][1]; if (ex * ex + ey * ey < t2) inl.push(i); } return inl; };
+  let best = null;
+  for (let it = 0; it < iters; it++) {
+    const s = []; while (s.length < k) { const j = (rnd() * n) | 0; if (!s.includes(j)) s.push(j); }
+    const H = fit(src, dst, s); if (!H) continue;
+    const inl = count(H); if (!best || inl.length > best.length) best = inl;
+    if (best.length > n * 0.9) break;
+  }
+  if (!best || best.length < k) return null;
+  for (let r = 0; r < 2; r++) { const H = fit(src, dst, best); if (!H) break; const inl = count(H); if (inl.length < k) break; best = inl; }
+  const H = fit(src, dst, best); if (!H) return null;
+  return { H, inl: best, all };
+}
+
+// ---------- pyramids / features / LK ----------
+const LEVELS = 4, R = 5, WN = 2 * R + 1, PN = WN + 2;
+function buildPyr(g, w, h) {
+  const L = [{ d: g, w, h }];
+  for (let l = 1; l < LEVELS; l++) {
+    const p = L[l - 1], nw = p.w >> 1, nh = p.h >> 1, d = new Uint8Array(nw * nh), s = p.d, pw = p.w;
+    for (let y = 0; y < nh; y++) { let i = 2 * y * pw, o = y * nw; for (let x = 0; x < nw; x++, i += 2) d[o + x] = (s[i] + s[i + 1] + s[i + pw] + s[i + pw + 1] + 2) >> 2; }
+    L.push({ d, w: nw, h: nh });
+  }
+  return L;
+}
+const patch = new Float32Array(PN * PN), pI = new Float32Array(WN * WN), pX = new Float32Array(WN * WN), pY = new Float32Array(WN * WN);
+function lk(pa, pb, x, y) {
+  let gx = 0, gy = 0;
+  for (let L = LEVELS - 1; L >= 0; L--) {
+    const A = pa[L], B = pb[L], sc = 1 / (1 << L), px = x * sc, py = y * sc;
+    let ok = px - R - 1 >= 0 && py - R - 1 >= 0 && px + R + 2 < A.w && py + R + 2 < A.h;
+    if (ok) {
+      const x0 = Math.floor(px - R - 1), y0 = Math.floor(py - R - 1), fx = px - R - 1 - x0, fy = py - R - 1 - y0, d = A.d, w = A.w;
+      for (let j = 0; j < PN; j++) for (let i = 0; i < PN; i++) { const q = (y0 + j) * w + x0 + i; patch[j * PN + i] = (d[q] * (1 - fx) + d[q + 1] * fx) * (1 - fy) + (d[q + w] * (1 - fx) + d[q + w + 1] * fx) * fy; }
+      let gxx = 0, gxy = 0, gyy = 0;
+      for (let j = 0; j < WN; j++) for (let i = 0; i < WN; i++) { const c = (j + 1) * PN + i + 1, ix = (patch[c + 1] - patch[c - 1]) * .5, iy = (patch[c + PN] - patch[c - PN]) * .5, k = j * WN + i; pI[k] = patch[c]; pX[k] = ix; pY[k] = iy; gxx += ix * ix; gxy += ix * iy; gyy += iy * iy; }
+      const det = gxx * gyy - gxy * gxy;
+      if (det < 1) ok = false;
+      else {
+        let vx = 0, vy = 0; const bd = B.d, bw = B.w, bh = B.h;
+        for (let it = 0; it < 14; it++) {
+          const ox = px + gx + vx - R, oy = py + gy + vy - R;
+          if (ox < 0 || oy < 0 || ox + WN + 1 >= bw || oy + WN + 1 >= bh) { ok = false; break; }
+          const bx0 = Math.floor(ox), by0 = Math.floor(oy), bfx = ox - bx0, bfy = oy - by0;
+          let bx = 0, by = 0;
+          for (let j = 0; j < WN; j++) { let q = (by0 + j) * bw + bx0; for (let i = 0; i < WN; i++, q++) { const jv = (bd[q] * (1 - bfx) + bd[q + 1] * bfx) * (1 - bfy) + (bd[q + bw] * (1 - bfx) + bd[q + bw + 1] * bfx) * bfy, k = j * WN + i, df = pI[k] - jv; bx += df * pX[k]; by += df * pY[k]; } }
+          const dvx = (gyy * bx - gxy * by) / det, dvy = (gxx * by - gxy * bx) / det; vx += dvx; vy += dvy;
+          if (dvx * dvx + dvy * dvy < 0.0004) break;
+        }
+        if (ok) { gx += vx; gy += vy; }
+      }
+    }
+    if (!ok && L === 0) return null;
+    if (L > 0) { gx *= 2; gy *= 2; }
+  }
+  return [x + gx, y + gy];
+}
+// anchor refinement: align the key frame's patch (warped by H) to the current frame — removes chain drift
+function refinePt(g0, g1, w, h, H, Hi, rx, ry) {
+  const c = ap(H, rx, ry), cx = c[0], cy = c[1];
+  if (cx - R - 2 < 0 || cy - R - 2 < 0 || cx + R + 3 >= w || cy + R + 3 >= h) return null;
+  for (let j = 0; j < PN; j++) for (let i = 0; i < PN; i++) {
+    const p = ap(Hi, cx + i - R - 1, cy + j - R - 1), x = p[0], y = p[1];
+    if (!(x >= 0 && y >= 0 && x < w - 1 && y < h - 1)) return null;
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, q = y0 * w + x0;
+    patch[j * PN + i] = (g0[q] * (1 - fx) + g0[q + 1] * fx) * (1 - fy) + (g0[q + w] * (1 - fx) + g0[q + w + 1] * fx) * fy;
+  }
+  let gxx = 0, gxy = 0, gyy = 0, mT = 0;
+  for (let j = 0; j < WN; j++) for (let i = 0; i < WN; i++) { const cc = (j + 1) * PN + i + 1, ix = (patch[cc + 1] - patch[cc - 1]) * .5, iy = (patch[cc + PN] - patch[cc - PN]) * .5, k = j * WN + i; pI[k] = patch[cc]; mT += patch[cc]; pX[k] = ix; pY[k] = iy; gxx += ix * ix; gxy += ix * iy; gyy += iy * iy; }
+  mT /= WN * WN; const det = gxx * gyy - gxy * gxy; if (det < 400) return null;
+  let vx = 0, vy = 0, res = 1e9;
+  for (let it = 0; it < 12; it++) {
+    const ox = cx + vx - R, oy = cy + vy - R; if (ox < 0 || oy < 0 || ox + WN + 1 >= w || oy + WN + 1 >= h) return null;
+    const bx0 = Math.floor(ox), by0 = Math.floor(oy), bfx = ox - bx0, bfy = oy - by0; let mJ = 0;
+    for (let j = 0; j < WN; j++) { let q = (by0 + j) * w + bx0; for (let i = 0; i < WN; i++, q++) { const jv = (g1[q] * (1 - bfx) + g1[q + 1] * bfx) * (1 - bfy) + (g1[q + w] * (1 - bfx) + g1[q + w + 1] * bfx) * bfy; patch[j * WN + i] = jv; mJ += jv; } }
+    mJ /= WN * WN; let bx = 0, by = 0; res = 0;
+    for (let k = 0; k < WN * WN; k++) { const df = (pI[k] - mT) - (patch[k] - mJ); bx += df * pX[k]; by += df * pY[k]; res += Math.abs(df); }
+    res /= WN * WN;
+    const dvx = (gyy * bx - gxy * by) / det, dvy = (gxx * by - gxy * bx) / det; vx += dvx; vy += dvy;
+    if (vx * vx + vy * vy > 36) return null;
+    if (dvx * dvx + dvy * dvy < 0.0004) break;
+  }
+  return res < 14 ? [cx + vx, cy + vy] : null;
+}
+function inQuad(q, x, y) { let s = 0; for (let k = 0; k < 4; k++) { const ax = q[k * 2], ay = q[k * 2 + 1], bx = q[(k * 2 + 2) % 8], by = q[(k * 2 + 3) % 8], c = (bx - ax) * (y - ay) - (by - ay) * (x - ax); if (c === 0) continue; if (s === 0) s = Math.sign(c); else if (Math.sign(c) !== s) return false; } return true; }
+function expandQuad(q, k) { let cx = 0, cy = 0; for (let i = 0; i < 4; i++) { cx += q[i * 2] / 4; cy += q[i * 2 + 1] / 4; } return q.map((v, i) => i % 2 ? cy + (v - cy) * k : cx + (v - cx) * k); }
+function detect(g, w, h, q, maxN, existing) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < 4; i++) { x0 = Math.min(x0, q[i * 2]); x1 = Math.max(x1, q[i * 2]); y0 = Math.min(y0, q[i * 2 + 1]); y1 = Math.max(y1, q[i * 2 + 1]); }
+  const m = R + 3; x0 = Math.max(m, Math.floor(x0)); y0 = Math.max(m, Math.floor(y0)); x1 = Math.min(w - m - 1, Math.ceil(x1)); y1 = Math.min(h - m - 1, Math.ceil(y1));
+  if (x1 - x0 < 6 || y1 - y0 < 6) return [];
+  const c = [];
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    if (!inQuad(q, x, y)) continue;
+    let a = 0, b = 0, d = 0;
+    for (let j = -2; j <= 2; j++) { const r = (y + j) * w + x; for (let i = -2; i <= 2; i++) { const ix = g[r + i + 1] - g[r + i - 1], iy = g[r + i + w] - g[r + i - w]; a += ix * ix; b += ix * iy; d += iy * iy; } }
+    const s = (a + d - Math.sqrt((a - d) * (a - d) + 4 * b * b)) * .5;
+    if (s > 60) c.push([s, x, y]);
+  }
+  c.sort((p, q) => q[0] - p[0]);
+  const minD = Math.max(5, Math.sqrt((x1 - x0) * (y1 - y0) / maxN) * 0.6), cell = minD, gw = Math.ceil(w / cell), occ = new Map();
+  const key = (x, y) => Math.floor(y / cell) * gw + Math.floor(x / cell);
+  const put = (x, y) => { const k = key(x, y); if (!occ.has(k)) occ.set(k, []); occ.get(k).push([x, y]); };
+  const near = (x, y) => { const cx = Math.floor(x / cell), cy = Math.floor(y / cell); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = occ.get((cy + j) * gw + cx + i); if (l) for (const p of l) if ((p[0] - x) ** 2 + (p[1] - y) ** 2 < minD * minD) return true; } return false; };
+  for (const p of existing) put(p.x, p.y);
+  const out = [], floor = c.length ? c[0][0] * 0.004 : 0;
+  for (const [s, x, y] of c) { if (out.length >= maxN || s < floor) break; if (near(x, y)) continue; put(x, y); out.push([x, y]); }
+  return out;
+}
+
+// ---------- state ----------
+const vid = document.createElement('video'); vid.playsInline = true; vid.preload = 'auto'; vid.muted = true;
+const newMask = () => ({ keys: new Map(), quads: null, qs: null, weak: null, P: null, c0: null, mode: 'body', zone: 1.2, shape: 'rect', poly: null,
+  scale: 1.6, rot: 0, ox: 0, oy: 0, z: 0, feather: 0, border: 0, shadow: 0, smooth: 1, fx: 0, amt: 1, card: null, cardDirty: true, tex: null });
+const S = { ready: false, file: null, fps: 30, N: 0, W: 0, H: 0, dur: 0, aw: 0, ah: 0, gray: [], cur: 0, masks: [newMask()], sel: 0, busy: false, playing: false };
+const M = () => S.masks[S.sel];
+for (const k of ['keys', 'quads', 'qs', 'weak', 'P', 'mode']) Object.defineProperty(S, k, { get() { return M()[k]; }, set(v) { M()[k] = v; } }); // the selected mask
+const look = new Proxy({}, { get: (_, k) => M()[k], set: (_, k, v) => { M()[k] = v; return true; } });
+const pyrCache = new Map();
+function pyr(f) { let p = pyrCache.get(f); if (!p) { p = buildPyr(S.gray[f], S.aw, S.ah); pyrCache.set(f, p); if (pyrCache.size > 6) pyrCache.delete(pyrCache.keys().next().value); } return p; }
+const tOf = i => Math.min(Math.max(0, S.dur - 0.002), (i + 0.5) / S.fps);
+function seekEl(v, t) { return new Promise(res => { if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2 && !v.seeking) { res(); return; } const fn = () => { v.removeEventListener('seeked', fn); res(); }; v.addEventListener('seeked', fn); v.currentTime = t; }); }
+function setBusy(t) { $('busy').textContent = t || ''; }
+function prog(k) { $('prog').firstChild.style.width = (k * 100) + '%'; }
+function lock(on) { S.busy = on; for (const id of ['bTrack', 'bMp4', 'bPng', 'bPlay', 'bPrev', 'bNext']) $(id).disabled = on; refreshButtons(); }
+
+// ---------- video load ----------
+async function detectFps() {
+  if (!vid.requestVideoFrameCallback) return 30;
+  const ts = [];
+  await new Promise(res => {
+    const to = setTimeout(res, 2500);
+    const cb = (n, m) => { ts.push(m.mediaTime); if (ts.length >= 12) { clearTimeout(to); res(); } else vid.requestVideoFrameCallback(cb); };
+    vid.requestVideoFrameCallback(cb); vid.play().catch(() => { clearTimeout(to); res(); });
+  });
+  vid.pause();
+  const d = []; for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > 1e-4) d.push(ts[i] - ts[i - 1]);
+  if (d.length < 4) return 30;
+  d.sort((a, b) => a - b); const f = 1 / d[d.length >> 1];
+  let bc = 0; for (const c of [10, 12, 12.5, 15, 20, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]) if (Math.abs(f - c) < Math.abs(f - bc)) bc = c;
+  if (Math.abs(f - bc) / bc < 0.02) return bc;
+  return Math.round(f * 100) / 100;
+}
+async function loadVideo(file) {
+  if (S.busy) return; stopPlay(); lock(true);
+  try {
+    $('vInfo').className = 'note'; $('vInfo').textContent = 'Открываю…';
+    if (vid.src) URL.revokeObjectURL(vid.src);
+    vid.src = URL.createObjectURL(file);
+    await new Promise((res, rej) => { vid.onloadeddata = res; vid.onerror = () => rej(new Error('браузер не читает этот формат')); });
+    S.ready = false; S.file = file; S.W = vid.videoWidth; S.H = vid.videoHeight;
+    S.fps = await detectFps();
+    const full = vid.duration || 1; S.dur = Math.min(full, 30); S.N = Math.max(1, Math.floor(S.dur * S.fps));
+    let k = Math.min(1, 720 / Math.max(S.W, S.H)); const budget = 170e6;
+    if (S.W * S.H * k * k * S.N > budget) k = Math.max(480 / Math.max(S.W, S.H), Math.sqrt(budget / (S.W * S.H * S.N)));
+    S.aw = Math.round(S.W * k); S.ah = Math.round(S.H * k);
+    const c = document.createElement('canvas'); c.width = S.aw; c.height = S.ah; const g = c.getContext('2d', { willReadFrequently: true });
+    S.gray = new Array(S.N); pyrCache.clear();
+    for (let i = 0; i < S.N; i++) {
+      await seekEl(vid, tOf(i)); g.drawImage(vid, 0, 0, S.aw, S.ah);
+      const d = g.getImageData(0, 0, S.aw, S.ah).data, gr = new Uint8Array(S.aw * S.ah);
+      for (let p = 0, q = 0; p < gr.length; p++, q += 4) gr[p] = (d[q] * 77 + d[q + 1] * 150 + d[q + 2] * 29) >> 8;
+      S.gray[i] = gr;
+      if (i % 6 === 0) { prog((i + 1) / S.N); setBusy(`Раскладываю по кадрам ${Math.round(i / S.N * 100)}%`); }
+    }
+    for (const m of S.masks) if (m.tex) gl.deleteTexture(m.tex);
+    S.masks = [newMask()]; S.sel = 0; pen = null; S.cur = 0; S.ready = true;
+    $('empty').style.display = 'none'; $('wrap').style.display = 'block';
+    $('vInfo').textContent = `${file.name} · ${S.W}×${S.H} · ${S.fps} к/с · ${(S.N / S.fps).toFixed(1)} с` + (full > 30.5 ? ' (взял первые 30 с)' : '');
+    placeDefault(); fit(); syncUI();
+  } catch (e) { $('vInfo').className = 'note warn'; $('vInfo').textContent = 'Не получилось: ' + e.message; }
+  prog(0); setBusy(''); lock(false); await show(S.cur); tInfo();
+}
+
+// ---------- region ----------
+function placeDefault() { const side = Math.min(S.W, S.H) * 0.3, n = S.masks.length - 1, cx = S.W / 2 + n * side * 0.15, cy = S.H / 2 + n * side * 0.15; S.P = [cx - side / 2, cy - side / 2, cx + side / 2, cy - side / 2, cx + side / 2, cy + side / 2, cx - side / 2, cy + side / 2]; }
+function baseAsp(m) { let q = m.P; if (m.keys.size) q = m.keys.get(Math.min(...m.keys.keys())); if (!q) return 1; return (Math.hypot(q[2] - q[0], q[3] - q[1]) || 1) / (Math.hypot(q[6] - q[0], q[7] - q[1]) || 1); }
+const zK = m => 1 / (1 - 0.6 * m.z); // how much closer to the camera the layer sits
+function destQuad(m, q) { // enlarged / shifted / lifted copy of the tracked region, in the region's own axes
+  const cx = (q[0] + q[2] + q[4] + q[6]) / 4, cy = (q[1] + q[3] + q[5] + q[7]) / 4, ux = q[2] - q[0], uy = q[3] - q[1], vx = q[6] - q[0], vy = q[7] - q[1], k = zK(m), sc = m.scale * k;
+  let dx = m.ox * ux + m.oy * vx, dy = m.ox * uy + m.oy * vy;
+  if (m.c0) { dx += (k - 1) * (cx - m.c0[0]); dy += (k - 1) * (cy - m.c0[1]); } // parallax: a nearer layer travels further
+  const a = m.rot * Math.PI / 180, co = Math.cos(a) * sc, si = Math.sin(a) * sc, d = new Array(8);
+  for (let i = 0; i < 4; i++) { const x = q[i * 2] - cx, y = q[i * 2 + 1] - cy; d[i * 2] = cx + dx + x * co - y * si; d[i * 2 + 1] = cy + dy + x * si + y * co; }
+  return d;
+}
+
+// ---------- matte (shape, feather, optional paper edge) ----------
+function erfc(x) { const t = 1 / (1 + 0.3275911 * x), y = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))); return y * Math.exp(-x * x); }
+function buildCard(mk_, asp) {
+  const L = 512, cw = asp >= 1 ? L : Math.max(8, Math.round(L * asp)), ch = asp >= 1 ? Math.max(8, Math.round(L / asp)) : L, m = Math.min(cw, ch);
+  const D = mk_.border / 100 * m, F = mk_.feather / 100 * m, pad = Math.ceil(D * 2.4 + F * 2.6 + 6), w = cw + 2 * pad, h = ch + 2 * pad;
+  const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); };
+  const shape = g => { g.fillStyle = '#fff'; g.beginPath();
+    if (mk_.shape === 'poly' && mk_.poly) mk_.poly.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](pad + p[0] * cw, pad + p[1] * ch));
+    else if (mk_.shape === 'oval') g.ellipse(pad + cw / 2, pad + ch / 2, cw / 2, ch / 2, 0, 0, 7); else g.rect(pad, pad, cw, ch);
+    g.closePath(); g.fill(); };
+  const g1 = mk(); if (F > 0.3) g1.filter = `blur(${F}px)`; shape(g1); const sil = g1.getImageData(0, 0, w, h).data;
+  let mat = null, t0 = 0, aaw = 1;
+  if (D > 0.3) { const sig = Math.max(1.6, D / 1.2), g2 = mk(); g2.filter = `blur(${sig}px)`; shape(g2); mat = g2.getImageData(0, 0, w, h).data; t0 = 0.5 * erfc(D / (sig * Math.SQRT2)); aaw = Math.max(0.012, 0.3989 / sig * Math.exp(-((D / sig) ** 2) / 2)); }
+  const data = new Uint8Array(w * h * 4); let sd = 12345;
+  for (let p = 0; p < data.length; p += 4) {
+    const a = sil[p + 3]; let al = a;
+    if (mat) al = Math.max(a, clamp((mat[p + 3] / 255 - t0) / aaw + 0.5, 0, 1) * 255);
+    if (!al) continue; sd = (sd * 16807) % 2147483647;
+    data[p] = 244 + (sd / 2147483647 - 0.5) * 10; data[p + 1] = a; data[p + 3] = al;
+  }
+  mk_.card = { w, h, pad, cw, ch, asp }; mk_.cardDirty = false; if (!mk_.tex) mk_.tex = mkTex(true);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, mk_.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); gl.generateMipmap(gl.TEXTURE_2D);
+}
+
+// ---------- GL: sample the same frame through two homographies ----------
+const glc = document.createElement('canvas');
+const gl = glc.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
+let glp = null, tVid = null; const U = {};
+const mkTex = (mip) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+if (gl) {
+  const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+  glp = gl.createProgram();
+  gl.attachShader(glp, sh(gl.VERTEX_SHADER, `#version 300 es
+  in vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`));
+  gl.attachShader(glp, sh(gl.FRAGMENT_SHADER, `#version 300 es
+  precision highp float; uniform sampler2D tm; uniform sampler2D tv; uniform mat3 Hi; uniform mat3 Hs; uniform vec2 cs; uniform vec2 vs; uniform float th; uniform int fx; uniform float amt; uniform vec4 cr; out vec4 o;
+  float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
+  vec3 style(vec3 c, vec2 p){
+    float l = lum(c);
+    if (fx == 1) return mix(c, vec3(smoothstep(.04,.96,l)), amt);
+    if (fx == 2) return mix(c, 1. - c, amt);
+    if (fx == 3) { float k = smoothstep(.12,.88,l); vec3 d = k < .72 ? mix(vec3(.0,.03,.05), vec3(.2,.84,.94), k/.72) : mix(vec3(.2,.84,.94), vec3(1.), (k-.72)/.28); return mix(c, d, amt); }
+    if (fx == 5) { float n = mix(7., 3., amt); vec3 k = smoothstep(.08,.92,c); return clamp(floor(k * n) / (n - 1.), 0., 1.); }
+    if (fx == 6) return mix(c, vec3(smoothstep(.47,.53, l + (amt - .5) * .3)), min(1., amt * 3.));
+    if (fx == 7) { float s = mix(5., 16., amt); vec2 r = mat2(.7071,-.7071,.7071,.7071) * (p - cr.xy); vec2 g = fract(r / s) - .5; float rad = sqrt(1. - smoothstep(.15,.85,l)) * .58; return vec3(smoothstep(rad - .08, rad + .08, length(g))); }
+    if (fx == 8) { vec3 h = l < .33 ? mix(vec3(.05,0.,.3), vec3(.8,0.,.5), l*3.) : l < .66 ? mix(vec3(.8,0.,.5), vec3(1.,.6,0.), l*3.-1.) : mix(vec3(1.,.6,0.), vec3(1.,1.,.8), l*3.-2.); return mix(c, h, amt); }
+    return c; }
+  void main(){ vec3 q = Hi * vec3(gl_FragCoord.x, th - gl_FragCoord.y, 1.); if (q.z <= 1e-6) discard; vec2 c = q.xy / q.z, uv = c / cs;
+    if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) discard; vec4 m = texture(tm, uv); if (m.a <= 0.) discard;
+    vec2 cc = c; if (fx == 4) { float b = mix(3., 44., amt * amt); cc = (floor((c - cr.xy) / b) + .5) * b + cr.xy; }
+    vec3 s = Hs * vec3(cc, 1.); vec3 vc = style(texture(tv, clamp(s.xy / s.z / vs, 0., 1.)).rgb, c);
+    o = vec4(mix(vec3(m.r), vc, m.g) * m.a, m.a); }`));
+  gl.linkProgram(glp); gl.useProgram(glp);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(glp, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['tm', 'tv', 'Hi', 'Hs', 'cs', 'vs', 'th', 'fx', 'amt', 'cr']) U[n] = gl.getUniformLocation(glp, n);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  tVid = mkTex(false); gl.uniform1i(U.tm, 0); gl.uniform1i(U.tv, 1);
+}
+const m3 = H => new Float32Array([H[0], H[3], H[6], H[1], H[4], H[7], H[2], H[5], H[8]]);
+function renderGL(tw, th, m, q, sc) {
+  if (glc.width !== tw || glc.height !== th) { glc.width = tw; glc.height = th; }
+  const asp = baseAsp(m); if (m.cardDirty || !m.card || Math.abs(asp / m.card.asp - 1) > 0.02) buildCard(m, asp);
+  const card = m.card, p = card.pad, cs = [[p, p], [p + card.cw, p], [p + card.cw, p + card.ch], [p, p + card.ch]], d = destQuad(m, q), id = [0, 1, 2, 3];
+  const Hd = fitHomo(cs, id.map(k => [d[k * 2] * sc, d[k * 2 + 1] * sc]), id), Hi = Hd && inv3(Hd), Hs = fitHomo(cs, id.map(k => [q[k * 2], q[k * 2 + 1]]), id);
+  gl.viewport(0, 0, tw, th); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!Hi || !Hs) return;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tVid);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m.tex);
+  gl.uniformMatrix3fv(U.Hi, false, m3(Hi)); gl.uniformMatrix3fv(U.Hs, false, m3(Hs));
+  gl.uniform2f(U.cs, card.w, card.h); gl.uniform2f(U.vs, S.W, S.H); gl.uniform1f(U.th, th);
+  gl.uniform1i(U.fx, m.fx); gl.uniform1f(U.amt, m.amt); gl.uniform4f(U.cr, card.pad, card.pad, card.cw, card.ch);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function quadOf(m, i) { if (!m.quads) return m.P; const a = m.qs || m.quads; return Array.from(a.subarray(i * 8, i * 8 + 8)); }
+function quadAt(i) { return quadOf(M(), i); }
+function compose(ctx, tw, th, i, withVideo) {
+  ctx.globalCompositeOperation = 'source-over';
+  if (withVideo) ctx.drawImage(vid, 0, 0, tw, th); else ctx.clearRect(0, 0, tw, th);
+  if (!gl) return; const s = tw / S.W;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tVid); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
+  const order = S.masks.map((m, j) => j).sort((a, b) => S.masks[a].z - S.masks[b].z || a - b); // higher layers on top
+  for (const j of order) {
+    const m = S.masks[j], q = quadOf(m, i); if (!q) continue;
+    renderGL(tw, th, m, q, s);
+    ctx.save();
+    if (m.shadow > 0) { const area = Math.abs((q[4] - q[0]) * (q[7] - q[3]) - (q[6] - q[2]) * (q[5] - q[1])) / 2, u = Math.sqrt(Math.max(area, 1)) * m.scale * s / 100, lift = 1 + 4 * m.z; ctx.shadowColor = `rgba(0,0,0,${m.shadow})`; ctx.shadowBlur = 6 * u * lift; ctx.shadowOffsetX = 1.6 * u * lift; ctx.shadowOffsetY = 3 * u * lift; }
+    ctx.drawImage(glc, 0, 0); ctx.restore();
+  }
+}
+
+// ---------- view ----------
+const view = $('view'), vctx = view.getContext('2d'), ov = $('ov'), octx = ov.getContext('2d');
+let vscale = 1; // css px per source px
+function fit() {
+  if (!S.ready) return;
+  const st = $('stage').getBoundingClientRect(), k = Math.min((st.width - 28) / S.W, (st.height - 28) / S.H), cw = Math.max(40, Math.round(S.W * k)), chh = Math.max(40, Math.round(S.H * k)), dpr = Math.min(2, devicePixelRatio || 1);
+  vscale = cw / S.W;
+  for (const c of [view, ov]) { c.style.width = cw + 'px'; c.style.height = chh + 'px'; }
+  view.width = Math.min(S.W, Math.round(cw * dpr)); view.height = Math.round(view.width * S.H / S.W); ov.width = Math.round(cw * dpr); ov.height = Math.round(chh * dpr);
+  drawTL(); requestShow();
+}
+addEventListener('resize', fit);
+function draw() { if (!S.ready) return; compose(vctx, view.width, view.height, S.cur, true); drawOverlay(); drawTL(); }
+function drawOverlay() {
+  const k = ov.width / S.W, px = ov.width / parseFloat(ov.style.width); octx.clearRect(0, 0, ov.width, ov.height);
+  if (S.playing) return;
+  S.masks.forEach((m, j) => {
+    const q = quadOf(m, S.cur); if (!q) return; const sel = j === S.sel, weak = m.weak && m.weak[S.cur];
+    octx.globalAlpha = sel ? 1 : 0.55; octx.lineWidth = (sel ? 1.5 : 1) * px; octx.strokeStyle = weak ? '#ff4d5e' : '#33D6F0'; octx.setLineDash(m.keys.has(S.cur) || !m.quads ? [] : [6 * px, 5 * px]);
+    octx.beginPath(); for (let i = 0; i < 4; i++) octx[i ? 'lineTo' : 'moveTo'](q[i * 2] * k, q[i * 2 + 1] * k); octx.closePath(); octx.stroke(); octx.setLineDash([]);
+    if (m.shape === 'poly' && m.poly) { const H = fitHomo([[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 3].map(i => [q[i * 2], q[i * 2 + 1]]), [0, 1, 2, 3]); if (H) { octx.beginPath(); m.poly.forEach((p, i) => { const r = ap(H, p[0], p[1]); octx[i ? 'lineTo' : 'moveTo'](r[0] * k, r[1] * k); }); octx.closePath(); octx.stroke(); } }
+    octx.fillStyle = '#33D6F0'; octx.font = `${11 * px}px "JetBrains Mono", monospace`; octx.fillText(String(j + 1), q[0] * k + 5 * px, q[1] * k - 5 * px);
+    if (sel) for (let i = 0; i < 4; i++) { octx.beginPath(); octx.arc(q[i * 2] * k, q[i * 2 + 1] * k, 5 * px, 0, 7); octx.fillStyle = '#07090b'; octx.fill(); octx.stroke(); }
+  });
+  octx.globalAlpha = 1;
+  if (pen && pen.pts.length) {
+    octx.lineWidth = 1.5 * px; octx.strokeStyle = '#fff'; octx.beginPath(); pen.pts.forEach((p, i) => octx[i ? 'lineTo' : 'moveTo'](p[0] * k, p[1] * k)); if (pen.cur && !pen.down) octx.lineTo(pen.cur[0] * k, pen.cur[1] * k); octx.stroke();
+    octx.beginPath(); octx.arc(pen.pts[0][0] * k, pen.pts[0][1] * k, 6 * px, 0, 7); octx.strokeStyle = '#33D6F0'; octx.stroke();
+  }
+}
+let showing = false, showAgain = false;
+async function show(i) {
+  if (!S.ready) return; S.cur = clamp(i, 0, S.N - 1);
+  if (showing) { showAgain = true; return; }
+  showing = true;
+  do { showAgain = false; const f = S.cur; await seekEl(vid, tOf(f)); draw(); } while (showAgain);
+  showing = false; tcode(); refreshButtons();
+}
+function requestShow() { if (S.ready && !S.playing && !S.busy) show(S.cur); }
+function tcode() { $('tcode').textContent = S.ready ? `${String(S.cur + 1).padStart(3, '0')} / ${S.N} · ${(S.cur / S.fps).toFixed(2)} с` : '—'; }
+
+// ---------- timeline ----------
+const tl = $('tl'), tctx = tl.getContext('2d');
+function drawTL() {
+  const r = tl.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (tl.width !== Math.round(r.width * dpr)) { tl.width = Math.round(r.width * dpr); tl.height = Math.round(r.height * dpr); }
+  const w = tl.width, h = tl.height; tctx.clearRect(0, 0, w, h); tctx.fillStyle = '#151c21'; tctx.fillRect(0, h * .3, w, h * .4);
+  if (!S.ready) return; const x = f => (f + 0.5) / S.N * w;
+  if (S.quads) { tctx.fillStyle = '#17515c'; tctx.fillRect(0, h * .3, w, h * .4); if (S.weak) { tctx.fillStyle = '#ff4d5e'; for (let f = 0; f < S.N; f++) if (S.weak[f]) tctx.fillRect(f / S.N * w, h * .3, Math.max(1, w / S.N), h * .4); } }
+  tctx.fillStyle = '#33D6F0'; for (const f of S.keys.keys()) { const cx = x(f), s = h * .22; tctx.beginPath(); tctx.moveTo(cx, h / 2 - s); tctx.lineTo(cx + s, h / 2); tctx.lineTo(cx, h / 2 + s); tctx.lineTo(cx - s, h / 2); tctx.fill(); }
+  tctx.fillStyle = '#fff'; tctx.fillRect(x(S.cur) - dpr, 0, 2 * dpr, h);
+}
+let scrub = false;
+const tlF = e => { const r = tl.getBoundingClientRect(); return clamp(Math.floor((e.clientX - r.left) / r.width * S.N), 0, S.N - 1); };
+tl.addEventListener('pointerdown', e => { if (!S.ready || S.busy) return; stopPlay(); scrub = true; tl.setPointerCapture(e.pointerId); show(tlF(e)); });
+tl.addEventListener('pointermove', e => { if (scrub) show(tlF(e)); });
+tl.addEventListener('pointerup', () => scrub = false); tl.addEventListener('pointercancel', () => scrub = false);
+
+// ---------- play ----------
+function stopPlay() { if (!S.playing) return; S.playing = false; vid.pause(); $('bPlay').textContent = '▶'; requestShow(); }
+function play() {
+  if (!S.ready || S.busy) return; if (S.playing) { stopPlay(); return; }
+  S.playing = true; $('bPlay').textContent = '❚❚'; if (S.cur >= S.N - 2) vid.currentTime = 0;
+  const loop = () => { if (!S.playing) return; const f = Math.floor(vid.currentTime * S.fps + 0.01); if (f >= S.N - 1 || vid.ended) { S.cur = S.N - 1; stopPlay(); return; } S.cur = clamp(f, 0, S.N - 1); draw(); tcode(); vid.requestVideoFrameCallback ? vid.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); };
+  vid.play().then(loop).catch(() => stopPlay());
+}
+$('bPlay').onclick = play; $('bPrev').onclick = () => { stopPlay(); show(S.cur - 1); }; $('bNext').onclick = () => { stopPlay(); show(S.cur + 1); };
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return; if (pen && e.code === 'Enter') { e.preventDefault(); penFinish(); } else if (pen && e.code === 'Escape') { pen = null; renderChips(); refreshButtons(); drawOverlay(); } else if (e.code === 'Space') { e.preventDefault(); play(); } else if (e.code === 'ArrowLeft') { e.preventDefault(); stopPlay(); show(S.cur - 1); } else if (e.code === 'ArrowRight') { e.preventDefault(); stopPlay(); show(S.cur + 1); } });
+
+// ---------- quad editing ----------
+let drag = null;
+const evP = e => { const r = ov.getBoundingClientRect(); return [(e.clientX - r.left) / vscale, (e.clientY - r.top) / vscale]; };
+function hit(q, p) { const rr = 14 / vscale; for (let i = 0; i < 4; i++) if (Math.hypot(q[i * 2] - p[0], q[i * 2 + 1] - p[1]) < rr) return i; return inQuad(q, p[0], p[1]) ? 4 : -1; }
+let pen = null; // hand-drawn mask in progress: {pts, down, cur, n0}
+function penStart() { if (!S.ready || S.busy) return; stopPlay(); pen = pen ? null : { pts: [], down: false, cur: null, n0: 0 }; renderChips(); refreshButtons(); drawOverlay(); }
+async function penFinish() {
+  if (!pen) return; const pts = pen.pts; pen = null; renderChips(); refreshButtons();
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  if (pts.length < 3 || x1 - x0 < 8 || y1 - y0 < 8) { drawOverlay(); return; }
+  const m = newMask(); m.shape = 'poly'; m.poly = pts.map(p => [(p[0] - x0) / (x1 - x0), (p[1] - y0) / (y1 - y0)]); m.P = [x0, y0, x1, y0, x1, y1, x0, y1];
+  if (S.masks.length === 1 && !M().quads && !M().touched) S.masks = []; // the untouched starter frame gives way to the drawing
+  S.masks.push(m); S.sel = S.masks.length - 1; syncUI(); await runTrack();
+}
+ov.addEventListener('pointerdown', e => {
+  if (!S.ready || S.busy || S.playing) return; const p = evP(e);
+  if (pen) { if (pen.pts.length >= 3 && Math.hypot(p[0] - pen.pts[0][0], p[1] - pen.pts[0][1]) < 12 / vscale) { penFinish(); return; } pen.pts.push(p); pen.down = true; pen.n0 = pen.pts.length; ov.setPointerCapture(e.pointerId); drawOverlay(); return; }
+  let q = quadAt(S.cur), h = q ? hit(q, p) : -1;
+  if (h < 0) for (let j = S.masks.length - 1; j >= 0; j--) { if (j === S.sel) continue; const qq = quadOf(S.masks[j], S.cur), hh = qq ? hit(qq, p) : -1; if (hh >= 0) { S.sel = j; syncUI(); q = qq; h = hh; break; } }
+  if (h < 0) return;
+  drag = { h, p, q: q.slice(), moved: false }; ov.setPointerCapture(e.pointerId);
+});
+ov.addEventListener('dblclick', () => { if (pen) penFinish(); });
+ov.addEventListener('pointermove', e => {
+  if (!S.ready) return; const p = evP(e);
+  if (pen) { pen.cur = p; const l = pen.pts[pen.pts.length - 1]; if (pen.down && l && Math.hypot(p[0] - l[0], p[1] - l[1]) > 5 / vscale) pen.pts.push(p); ov.style.cursor = 'crosshair'; drawOverlay(); return; }
+  if (!drag) { const q = S.busy || S.playing ? null : quadAt(S.cur), h = q ? hit(q, p) : -1; ov.style.cursor = h === 4 ? 'move' : h >= 0 ? 'crosshair' : 'default'; return; }
+  const q0 = drag.q, q = q0.slice(); drag.moved = true;
+  if (drag.h === 4) { for (let i = 0; i < 8; i++) q[i] += (i % 2 ? p[1] - drag.p[1] : p[0] - drag.p[0]); }
+  else if (e.shiftKey) { // uniform scale + rotate about centre
+    const cx = (q0[0] + q0[2] + q0[4] + q0[6]) / 4, cy = (q0[1] + q0[3] + q0[5] + q0[7]) / 4, ax = q0[drag.h * 2] - cx, ay = q0[drag.h * 2 + 1] - cy, bx = p[0] - cx, by = p[1] - cy;
+    const sc = Math.max(0.05, Math.hypot(bx, by) / (Math.hypot(ax, ay) || 1)), an = Math.atan2(by, bx) - Math.atan2(ay, ax), co = Math.cos(an) * sc, si = Math.sin(an) * sc;
+    for (let i = 0; i < 4; i++) { const x = q0[i * 2] - cx, y = q0[i * 2 + 1] - cy; q[i * 2] = cx + x * co - y * si; q[i * 2 + 1] = cy + x * si + y * co; }
+  } else if (S.mode === 'body') { // resize the rotated rectangle, opposite corner stays
+    const w0 = Math.hypot(q0[2] - q0[0], q0[3] - q0[1]) || 1, h0 = Math.hypot(q0[6] - q0[0], q0[7] - q0[1]) || 1, ux = (q0[2] - q0[0]) / w0, uy = (q0[3] - q0[1]) / w0, vx = (q0[6] - q0[0]) / h0, vy = (q0[7] - q0[1]) / h0;
+    const ST = [[0, 0], [1, 0], [1, 1], [0, 1]], sh = ST[drag.h], so = ST[(drag.h + 2) % 4], X0 = so[0] * w0, Y0 = so[1] * h0, mn = 8 / vscale;
+    let lx = (p[0] - q0[0]) * ux + (p[1] - q0[1]) * uy, ly = (p[0] - q0[0]) * vx + (p[1] - q0[1]) * vy;
+    lx = sh[0] ? Math.max(X0 + mn, lx) : Math.min(X0 - mn, lx); ly = sh[1] ? Math.max(Y0 + mn, ly) : Math.min(Y0 - mn, ly);
+    for (let i = 0; i < 4; i++) { const x = ST[i][0] === sh[0] ? lx : X0, y = ST[i][1] === sh[1] ? ly : Y0; q[i * 2] = q0[0] + x * ux + y * vx; q[i * 2 + 1] = q0[1] + x * uy + y * vy; }
+  } else { q[drag.h * 2] = p[0]; q[drag.h * 2 + 1] = p[1]; }
+  if (S.quads) { S.quads.set(q, S.cur * 8); if (S.qs) S.qs.set(q, S.cur * 8); } else { S.P = q; M().cardDirty = true; }
+  M().touched = true;
+  drag.last = q; draw();
+});
+const endDrag = async () => { if (pen) { const free = pen.down && pen.pts.length - pen.n0 > 8; pen.down = false; if (free) await penFinish(); return; } if (!drag) return; const d = drag; drag = null; if (d.moved && S.quads) { S.keys.set(S.cur, d.last); await runTrack(); } };
+ov.addEventListener('pointerup', endDrag); ov.addEventListener('pointercancel', endDrag);
+ov.addEventListener('wheel', e => { if (!S.ready || S.busy || S.playing || S.quads) return; e.preventDefault(); const q = S.P, k = e.deltaY < 0 ? 1.04 : 1 / 1.04; S.P = expandQuad(q, k); draw(); }, { passive: false });
+
+// ---------- tracking ----------
+async function trackDir(k0, quadA, dir, stop, out, lost, onProg) {
+  const zone = look.zone, homo = S.mode === 'object', aw = S.aw, ah = S.ah;
+  let pts = [], H = I3(), Hi = I3();
+  const add = (f) => { const q = expandQuad(apQuad(H, quadA), zone), nw = detect(S.gray[f], aw, ah, q, 140 - pts.length, pts); for (const [x, y] of nw) { const r = ap(Hi, x, y); pts.push({ rx: r[0], ry: r[1], x, y }); } };
+  add(k0);
+  const anchors = pts.map(p => [p.rx, p.ry]), g0 = S.gray[k0];
+  let pPrev = pyr(k0), prevQ = quadA, n = 0;
+  for (let f = k0 + dir; f !== stop; f += dir) {
+    const pCur = pyr(f), sv = [];
+    for (const p of pts) { const r = lk(pPrev, pCur, p.x, p.y); if (!r) continue; const b = lk(pCur, pPrev, r[0], r[1]); if (!b || (b[0] - p.x) ** 2 + (b[1] - p.y) ** 2 > 0.8) continue; p.x = r[0]; p.y = r[1]; sv.push(p); }
+    pts = sv; let ok = false;
+    if (pts.length >= 3) {
+      const src = pts.map(p => [p.rx, p.ry]), dst = pts.map(p => [p.x, p.y]);
+      let res = homo && pts.length >= 12 ? ransac(src, dst, fitHomo, 4, 1.6, 120) : null, q = null;
+      if (res && res.inl.length >= 8) { q = apQuad(res.H, quadA); if (!sane(q, prevQ)) res = null; } else res = null;
+      if (!res) { res = ransac(src, dst, fitSim, 2, 2.0, 60); if (res && res.inl.length >= 3) { q = apQuad(res.H, quadA); if (!sane(q, prevQ)) res = null; } else res = null; }
+      if (res) { const HiN = inv3(res.H); if (HiN) { H = res.H; Hi = HiN; pts = res.inl.map(i => pts[i]); ok = true; } }
+    }
+    if (ok && anchors.length >= 6) {
+      const g1 = S.gray[f], src = [], dst = [];
+      for (const a of anchors) { const r = refinePt(g0, g1, aw, ah, H, Hi, a[0], a[1]); if (r) { src.push(a); dst.push(r); } }
+      if (src.length >= Math.max(6, anchors.length * 0.25)) {
+        let res = homo && src.length >= 12 ? ransac(src, dst, fitHomo, 4, 1.0, 80) : ransac(src, dst, fitSim, 2, 1.5, 50);
+        if (res && res.inl.length >= Math.max(homo ? 8 : 4, src.length * 0.5) && sane(apQuad(res.H, quadA), prevQ)) { const HiN = inv3(res.H); if (HiN) { H = res.H; Hi = HiN; for (const p of pts) { const r = ap(H, p.rx, p.ry); p.x = r[0]; p.y = r[1]; } } }
+      }
+    }
+    const q = apQuad(H, quadA); out.set(q, f * 8); lost[f] = ok ? 0 : 1; prevQ = q;
+    if (pts.length < 70) add(f);
+    pPrev = pCur;
+    if (++n % 8 === 0) { onProg(n); await tick(); }
+  }
+  return n;
+}
+function sane(q, p) { const ar = a => Math.abs((a[4] - a[0]) * (a[7] - a[3]) - (a[6] - a[2]) * (a[5] - a[1])) / 2, r = ar(q) / (ar(p) || 1); if (!(r > 0.6 && r < 1.6)) return false; let s = 0; for (let k = 0; k < 4; k++) { const a = k * 2, b = (k * 2 + 2) % 8, c = (k * 2 + 4) % 8, cr = (q[b] - q[a]) * (q[c + 1] - q[b + 1]) - (q[b + 1] - q[a + 1]) * (q[c] - q[b]); if (!s) s = Math.sign(cr); else if (Math.sign(cr) !== s) return false; } return true; }
+async function runTrack() {
+  if (!S.ready || S.busy) return; stopPlay();
+  if (!S.keys.size) S.keys.set(S.cur, quadAt(S.cur).slice());
+  M().touched = true; lock(true); seed = 7;
+  const ks = [...S.keys.keys()].sort((a, b) => a - b), N = S.N, k = S.aw / S.W, total = Math.max(1, ks.length > 1 ? 2 * N : N); let done = 0;
+  const fw = ks.map(() => new Float32Array(N * 8)), bw = ks.map(() => new Float32Array(N * 8)), lf = ks.map(() => new Uint8Array(N)), lb = ks.map(() => new Uint8Array(N));
+  const pr = () => { prog(Math.min(1, done / total)); setBusy(`Трекаю ${Math.round(Math.min(1, done / total) * 100)}%`); };
+  for (let j = 0; j < ks.length; j++) {
+    const qa = S.keys.get(ks[j]).map(v => v * k); let base = done;
+    await trackDir(ks[j], qa, 1, j + 1 < ks.length ? ks[j + 1] : N, fw[j], lf[j], n => { done = base + n; pr(); }); done = base + ((j + 1 < ks.length ? ks[j + 1] : N) - ks[j] - 1); base = done;
+    await trackDir(ks[j], qa, -1, j > 0 ? ks[j - 1] : -1, bw[j], lb[j], n => { done = base + n; pr(); }); done = base + (ks[j] - (j > 0 ? ks[j - 1] : -1) - 1);
+  }
+  const Q = new Float32Array(N * 8), W = new Uint8Array(N);
+  for (let f = 0; f < N; f++) {
+    let j = 0; while (j + 1 < ks.length && ks[j + 1] <= f) j++;
+    if (S.keys.has(f)) { Q.set(S.keys.get(f), f * 8); continue; }
+    if (f < ks[0]) { for (let i = 0; i < 8; i++) Q[f * 8 + i] = bw[0][f * 8 + i] / k; W[f] = lb[0][f]; continue; }
+    if (j === ks.length - 1) { for (let i = 0; i < 8; i++) Q[f * 8 + i] = fw[j][f * 8 + i] / k; W[f] = lf[j][f]; continue; }
+    let w = (f - ks[j]) / (ks[j + 1] - ks[j]); const a = lf[j][f], b = lb[j + 1][f]; if (a && !b) w = 1; else if (b && !a) w = 0; W[f] = a && b ? 1 : 0;
+    for (let i = 0; i < 8; i++) Q[f * 8 + i] = (fw[j][f * 8 + i] * (1 - w) + bw[j + 1][f * 8 + i] * w) / k;
+  }
+  S.quads = Q; S.weak = W; S.P = null; { const q0 = S.keys.get(ks[0]); M().c0 = [(q0[0] + q0[2] + q0[4] + q0[6]) / 4, (q0[1] + q0[3] + q0[5] + q0[7]) / 4]; M().cardDirty = true; } smoothQuads();
+  prog(0); setBusy(''); lock(false); tInfo(); await show(S.cur);
+}
+function smoothQuads() {
+  if (!S.quads) { S.qs = null; return; } const sg = look.smooth; if (sg <= 0) { S.qs = null; return; }
+  const N = S.N, r = Math.ceil(sg * 2.5), wts = []; for (let d = -r; d <= r; d++) wts.push(Math.exp(-d * d / (2 * sg * sg)));
+  const out = new Float32Array(N * 8);
+  for (let f = 0; f < N; f++) for (let i = 0; i < 8; i++) { let s = 0, ws = 0; for (let d = -r; d <= r; d++) { const g = f + d; if (g < 0 || g >= N) continue; const w = wts[d + r]; s += S.quads[g * 8 + i] * w; ws += w; } out[f * 8 + i] = s / ws; }
+  S.qs = out;
+}
+function tInfo() {
+  const el = $('tInfo'); el.className = 'note';
+  if (!S.ready) { el.textContent = ''; return; }
+  if (!S.quads) { el.textContent = 'Обведи рамкой кусок, который вырезаем (глаза, лицо, руку, предмет): середина — двигать, угол — размер. Потом «Трекать».'; return; }
+  let weak = 0; for (let f = 0; f < S.N; f++) weak += S.weak[f];
+  if (weak) { el.className = 'note warn'; el.textContent = `Трекинг потерялся на ${weak} кадр. (красное на шкале). Встань на такой кадр и поправь рамку рукой — пересчитаю сам.`; }
+  else el.textContent = `Готово, ключей: ${S.keys.size}. Если где-то съехало — встань на кадр и поправь рамку, пересчитаю сам.`;
+}
+function refreshButtons() {
+  $('bKeyDel').disabled = S.busy || !S.keys.has(S.cur); $('bReset').disabled = S.busy || !S.quads;
+  $('bTrack').textContent = S.quads ? 'Трекать заново' : 'Трекать';
+  $('bDel').disabled = S.busy; $('hint').textContent = !S.ready ? '' : pen ? 'обведи область, не отпуская мышь — или ставь точки кликами · Enter или двойной клик — замкнуть · Esc — отмена' : S.mode === 'body' ? 'рамка — что вырезаем · середина — двигать · угол — размер · Shift+угол — поворот' : 'рамка — что вырезаем · середина — двигать · угол — свободно по перспективе · Shift+угол — поворот';
+}
+$('bTrack').onclick = () => { if (S.quads && !S.keys.has(S.cur)) S.keys.set(S.cur, Array.from(S.quads.subarray(S.cur * 8, S.cur * 8 + 8))); runTrack(); };
+$('bKeyDel').onclick = () => { S.keys.delete(S.cur); if (S.keys.size) runTrack(); else resetTrack(); };
+function resetTrack() { S.P = quadAt(S.cur); S.keys.clear(); S.quads = S.qs = S.weak = null; M().c0 = null; tInfo(); requestShow(); refreshButtons(); }
+$('bReset').onclick = resetTrack;
+function modeUI() { const m = S.mode; $('mBody').className = m === 'body' ? 'on' : ''; $('mObj').className = m === 'object' ? 'on' : '';
+  $('mNote').textContent = m === 'body' ? 'Лицо, глаза, рука, принт на груди. Вырезка двигается, растёт и поворачивается вместе с телом.' : 'Экран, коробка, вывеска, стена. Вырезка повторяет перспективу — ставь четыре угла по углам предмета.'; }
+function setMode(m) { S.mode = m; look.zone = m === 'body' ? 1.2 : 0.95; syncUI(); if (S.quads && !S.busy) runTrack(); }
+$('mBody').onclick = () => setMode('body'); $('mObj').onclick = () => setMode('object');
+
+// ---------- look controls ----------
+const pct = v => Math.round(v * 100) + '%';
+const fmt = { scale: v => (+v).toFixed(2) + '×', rot: v => Math.round(v) + '°', ox: pct, oy: pct, z: pct, amt: pct, feather: v => v + '%', border: v => v + '%', shadow: v => Math.round(v * 100), smooth: v => (+v).toFixed(1), zone: pct };
+for (const id of Object.keys(fmt)) {
+  const el = $(id);
+  el.addEventListener('input', () => { look[id] = +el.value; $(id + 'O').textContent = fmt[id](el.value); if (id === 'border' || id === 'feather') M().cardDirty = true; if (id === 'smooth') smoothQuads(); if (id !== 'zone') requestShow(); });
+}
+function setShape(v) { if (M().shape === 'poly') return; look.shape = v; M().cardDirty = true; syncUI(); requestShow(); }
+$('shRect').onclick = () => setShape('rect'); $('shOval').onclick = () => setShape('oval');
+function renderChips() {
+  const c = $('chips'); c.textContent = '';
+  S.masks.forEach((m, j) => { const b = document.createElement('button'); b.textContent = (j + 1) + (m.shape === 'poly' ? ' ✎' : m.shape === 'oval' ? ' ○' : ' ▭'); b.className = j === S.sel && !pen ? 'on' : ''; b.onclick = () => { if (S.busy) return; pen = null; S.sel = j; syncUI(); requestShow(); }; c.appendChild(b); });
+  const add = document.createElement('button'); add.textContent = '+ Рамка'; add.onclick = () => { if (!S.ready || S.busy) return; pen = null; S.masks.push(newMask()); S.sel = S.masks.length - 1; placeDefault(); M().touched = true; syncUI(); requestShow(); }; c.appendChild(add);
+  const rb = document.createElement('button'); rb.textContent = '🎲 Рандом'; rb.onclick = randomMasks; c.appendChild(rb);
+  const pb = document.createElement('button'); pb.textContent = '✎ Нарисовать'; pb.className = 'pen' + (pen ? ' on' : ''); pb.onclick = penStart; c.appendChild(pb);
+}
+async function randomMasks() { // 2–3 masks of different shapes, dropped where the frame has detail to hold on to
+  if (!S.ready || S.busy) return; stopPlay(); pen = null;
+  const r = Math.random, rr = (a, b) => a + r() * (b - a), g = S.gray[S.cur], aw = S.aw, ah = S.ah, k = S.W / aw, side = Math.min(S.W, S.H);
+  const C = 12, cw = aw / C, chh = ah / C, cells = [];
+  for (let cy = 0; cy < C; cy++) for (let cx = 0; cx < C; cx++) { let e = 0; const x0 = Math.floor(cx * cw) + 1, y0 = Math.floor(cy * chh) + 1, x1 = Math.floor((cx + 1) * cw) - 1, y1 = Math.floor((cy + 1) * chh) - 1;
+    for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const p = y * aw + x; e += Math.abs(g[p + 1] - g[p - 1]) + Math.abs(g[p + aw] - g[p - aw]); }
+    cells.push({ x: (cx + 0.5) * cw * k, y: (cy + 0.5) * chh * k, e }); }
+  cells.sort((a, b) => b.e - a.e); const pool = cells.slice(0, Math.ceil(cells.length * 0.3)), n = r() < 0.5 ? 2 : 3, picks = [];
+  for (let t = 0; t < 400 && picks.length < n; t++) { const c = pool[(r() * pool.length) | 0], minD = side * (t < 250 ? 0.24 : 0.12); if (picks.every(p => Math.hypot(p.x - c.x, p.y - c.y) > minD)) picks.push(c); }
+  const shapes = ['rect', 'oval', 'poly'].sort(() => r() - 0.5), zs = [0, 0.18, 0.36].sort(() => r() - 0.5);
+  for (const m of S.masks) if (m.tex) gl.deleteTexture(m.tex);
+  S.masks = picks.map((c, j) => {
+    const m = newMask(), w = side * rr(0.14, 0.26), h = w * rr(0.6, 1.5), cx = clamp(c.x, w / 2 + 4, S.W - w / 2 - 4), cy = clamp(c.y, h / 2 + 4, S.H - h / 2 - 4);
+    m.P = [cx - w / 2, cy - h / 2, cx + w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx - w / 2, cy + h / 2]; m.shape = shapes[j]; m.touched = true;
+    if (m.shape === 'poly') { const nv = 6 + ((r() * 5) | 0), a0 = r() * 7, pts = []; for (let i = 0; i < nv; i++) { const a = a0 + i / nv * Math.PI * 2, rad = rr(0.3, 0.5); pts.push([0.5 + Math.cos(a) * rad, 0.5 + Math.sin(a) * rad]); }
+      let x0 = 1, y0 = 1, x1 = 0, y1 = 0; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } m.poly = pts.map(p => [(p[0] - x0) / (x1 - x0), (p[1] - y0) / (y1 - y0)]); }
+    m.scale = +rr(1.3, 2.2).toFixed(2); m.rot = Math.round(rr(-25, 25)); m.ox = +rr(-0.25, 0.25).toFixed(2); m.oy = +rr(-0.25, 0.25).toFixed(2); m.z = zs[j];
+    return m; });
+  if (!S.masks.length) { S.masks = [newMask()]; S.sel = 0; placeDefault(); syncUI(); requestShow(); return; }
+  for (let j = 0; j < S.masks.length; j++) { S.sel = j; syncUI(); await runTrack(); }
+  S.sel = 0; syncUI(); requestShow();
+}
+const FX = [[0, 'Нет'], [1, 'ЧБ'], [2, 'Инверсия'], [3, 'Циан'], [8, 'Тепло'], [4, 'Пиксели'], [5, 'Постер'], [6, 'Порог'], [7, 'Полутон']];
+function renderFx() { const c = $('fxChips'); c.textContent = ''; for (const [id, name] of FX) { const b = document.createElement('button'); b.textContent = name; b.className = M().fx === id ? 'on' : ''; b.onclick = () => { M().fx = id; renderFx(); requestShow(); }; c.appendChild(b); } }
+function syncUI() { // panel follows the selected mask
+  for (const id of Object.keys(fmt)) { $(id).value = look[id]; $(id + 'O').textContent = fmt[id](look[id]); }
+  const sh = M().shape; $('shSeg').style.display = sh === 'poly' ? 'none' : 'flex'; $('shRect').className = sh === 'rect' ? 'on' : ''; $('shOval').className = sh === 'oval' ? 'on' : '';
+  $('st3').textContent = `3 · Вырезка · маска ${S.sel + 1}`;
+  modeUI(); renderChips(); renderFx(); tInfo(); refreshButtons(); drawTL(); if (S.ready && !S.playing) drawOverlay();
+}
+$('bDel').onclick = () => { if (S.busy) return; const m = M(); if (m.tex) gl.deleteTexture(m.tex); S.masks.splice(S.sel, 1); if (!S.masks.length) { S.masks.push(newMask()); S.sel = 0; if (S.ready) placeDefault(); } S.sel = Math.min(S.sel, S.masks.length - 1); syncUI(); requestShow(); };
+
+// ---------- export ----------
+async function exportFrames(withVideo, onFrame) {
+  const W = S.W - S.W % 2, H = S.H - S.H % 2, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  for (let i = 0; i < S.N; i++) {
+    await seekEl(vid, tOf(i));
+    compose(g, W, H, i, withVideo); await onFrame(c, i);
+  }
+}
+async function audioTrack(muxer, add) {
+  if (!('AudioEncoder' in window) || S.file.size > 400e6) return false;
+  const buf = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await S.file.arrayBuffer());
+  const n = Math.min(buf.length, Math.round(S.N / S.fps * 48000)); if (n < 4800) return false;
+  const cfg = { codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+  if (!(await AudioEncoder.isConfigSupported(cfg)).supported) return false;
+  const enc = new AudioEncoder({ output: (ch, m) => add(ch, m), error: () => {} }); enc.configure(cfg);
+  const L = buf.getChannelData(0), Rr = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, CH = 9600;
+  for (let o = 0; o < n; o += CH) { const m = Math.min(CH, n - o), d = new Float32Array(m * 2); d.set(L.subarray(o, o + m), 0); d.set(Rr.subarray(o, o + m), m);
+    const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: m, numberOfChannels: 2, timestamp: Math.round(o / 48000 * 1e6), data: d }); enc.encode(ad); ad.close(); }
+  await enc.flush(); return true;
+}
+function hasAudio() { return vid.mozHasAudio || !!vid.webkitAudioDecodedByteCount || (vid.audioTracks && vid.audioTracks.length > 0); }
+async function exportMp4() {
+  const info = $('eInfo'); info.className = 'note';
+  if (!S.ready) return; if (!S.masks.some(m => m.quads)) { info.textContent = 'Сначала нажми «Трекать».'; return; }
+  if (!('VideoEncoder' in window)) { info.textContent = 'Этот браузер не умеет писать MP4 — открой в Chrome.'; return; }
+  stopPlay(); lock(true); const cur = S.cur;
+  try {
+    const { Muxer, ArrayBufferTarget } = await import(window.__muxerUrl || './vendor/mp4-muxer.mjs');
+    const W = S.W - S.W % 2, H = S.H - S.H % 2; let withAudio = false;
+    try { withAudio = hasAudio() && 'AudioEncoder' in window && S.file.size <= 400e6 && (await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 })).supported; } catch (e) {}
+    const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: W, height: H, frameRate: S.fps }, ...(withAudio ? { audio: { codec: 'aac', sampleRate: 48000, numberOfChannels: 2 } } : {}), fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    let err = null;
+    const enc = new VideoEncoder({ output: (ch, m) => muxer.addVideoChunk(ch, m), error: e => err = e });
+    const cfg = { codec: 'avc1.640033', width: W, height: H, bitrate: clamp(W * H * S.fps * 0.14, 6e6, 45e6), framerate: S.fps };
+    if (!(await VideoEncoder.isConfigSupported(cfg)).supported) cfg.codec = 'avc1.4d0033';
+    if (!(await VideoEncoder.isConfigSupported(cfg)).supported) cfg.codec = 'avc1.42003e';
+    enc.configure(cfg);
+    await exportFrames(true, async (c, i) => {
+      if (err) throw err;
+      const fr = new VideoFrame(c, { timestamp: Math.round(i * 1e6 / S.fps), duration: Math.round(1e6 / S.fps) });
+      enc.encode(fr, { keyFrame: i % Math.round(S.fps * 2) === 0 }); fr.close();
+      while (enc.encodeQueueSize > 4) await tick();
+      if (i % 4 === 0) { prog(i / S.N); setBusy(`Рендер ${Math.round(i / S.N * 100)}%`); await tick(); }
+    });
+    await enc.flush(); if (err) throw err;
+    let audioOk = false;
+    if (withAudio) { try { audioOk = await audioTrack(muxer, (ch, m) => muxer.addAudioChunk(ch, m)); } catch (e) { audioOk = false; } }
+    muxer.finalize();
+    const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    info.textContent = `Готово: ${W}×${H}, ${(S.N / S.fps).toFixed(1)} с, ${(blob.size / 1048576).toFixed(1)} МБ` + (audioOk ? ', со звуком.' : withAudio || hasAudio() ? '. Звук перенести не удалось — подложи исходную дорожку в монтаже.' : '.');
+    await saveFile('vyrezka_valpod.mp4', blob); if (window.vpfTrack) vpfTrack('video', 'Вырезка');
+  } catch (e) { info.className = 'note warn'; info.textContent = 'Ошибка: ' + (e.message || e); }
+  prog(0); setBusy(''); lock(false); await show(cur);
+}
+// zip (store)
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const parts = [], cd = []; let off = 0; const te = new TextEncoder();
+  for (const f of files) { const nm = te.encode(f.name), crc = crc32(f.data), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(8, 0, true); h.setUint32(14, crc, true); h.setUint32(18, f.data.length, true); h.setUint32(22, f.data.length, true); h.setUint16(26, nm.length, true);
+    parts.push(h.buffer, nm, f.data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, f.data.length, true); c.setUint32(24, f.data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cd.push(c.buffer, nm); off += 30 + nm.length + f.data.length; }
+  let cds = 0; for (const p of cd) cds += p.byteLength;
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cds, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cd, e.buffer], { type: 'application/zip' });
+}
+async function exportPng() {
+  const info = $('eInfo'); info.className = 'note';
+  if (!S.ready) return; if (!S.masks.some(m => m.quads)) { info.textContent = 'Сначала нажми «Трекать».'; return; }
+  stopPlay(); lock(true); const cur = S.cur;
+  try {
+    const files = []; let total = 0;
+    await exportFrames(false, async (c, i) => {
+      const b = await new Promise(r => c.toBlob(r, 'image/png')), u = new Uint8Array(await b.arrayBuffer()); total += u.length;
+      if (total > 1.6e9) throw new Error('слишком тяжело для zip — возьми ролик покороче');
+      files.push({ name: `vyrezka_${String(i + 1).padStart(5, '0')}.png`, data: u });
+      if (i % 3 === 0) { prog(i / S.N); setBusy(`PNG ${Math.round(i / S.N * 100)}%`); await tick(); }
+    });
+    const blob = zipStore(files);
+    info.textContent = `Готово: ${files.length} PNG, ${S.fps} к/с, ${(blob.size / 1048576).toFixed(1)} МБ. В Premiere: Импорт → первый файл → галочка «Последовательность изображений», кадровая частота ${S.fps}.`;
+    await saveFile('vyrezka_valpod_png.zip', blob); if (window.vpfTrack) vpfTrack('video', 'Вырезка PNG');
+  } catch (e) { info.className = 'note warn'; info.textContent = 'Ошибка: ' + (e.message || e); }
+  prog(0); setBusy(''); lock(false); await show(cur);
+}
+$('bMp4').onclick = exportMp4; $('bPng').onclick = exportPng;
+
+// ---------- upload wiring ----------
+function wire(drop, input, fn, also) {
+  drop.onclick = () => input.click(); input.onchange = e => { e.target.files[0] && fn(e.target.files[0]); input.value = ''; };
+  for (const el of [drop, ...(also || [])]) {
+    el.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('on'); });
+    el.addEventListener('dragleave', () => drop.classList.remove('on'));
+    el.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); const f = e.dataTransfer.files[0]; if (!f) return; fn(f); });
+  }
+}
+wire($('dVid'), $('fVid'), loadVideo, [$('stage')]);
+
+// ---------- go ----------
+syncUI();
+if (!gl) { $('empty').innerHTML = '<b>Нужен WebGL2</b>Открой в свежем Chrome.'; }
+(async () => {
+  try { const r = await fetch('default.mp4'); if (!r.ok) throw 0; await loadVideo(new File([await r.blob()], 'демо-ролик.mp4', { type: 'video/mp4' }));
+    if (S.ready && !S.keys.size) { const cx = S.W * 0.527, cy = S.H * 0.43, w = S.H * 0.145, h = S.H * 0.175; S.P = [cx - w, cy - h, cx + w, cy - h, cx + w, cy + h, cx - w, cy + h]; await runTrack(); } } catch (e) {}
+})();
+window.__cut = { S, M, look, newMask, syncUI, penStart, loadVideo, runTrack, exportMp4, exportPng, show, setMode, compose, quadAt };
+</script>
+<script src="../stats.js"></script>
+</body>
+</html>
