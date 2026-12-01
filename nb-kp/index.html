@@ -126,6 +126,14 @@ footer{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:
 .tile .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .tile .when{display:flex;flex-direction:column;line-height:1}
 .tile .dd{font-family:var(--f-display);font-weight:700;font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.tile .tright{display:flex;align-items:center;gap:6px}
+.tdel{font:600 14px/1 var(--f-mono);min-width:24px;height:24px;padding:0 6px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.tdel:hover{border-color:#ff6b6b;color:#ff8a8a}
+.tdel.warn{border-color:#ff6b6b;color:#ff8a8a;font-size:11px}
+.tile .when{position:relative}
+.ddbtn{background:none;border:0;padding:0;color:inherit;cursor:pointer;text-align:left;border-bottom:1px dashed transparent}
+.ddbtn:hover{border-bottom-color:var(--muted)}
+.ddin{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
 .tile .wd{font-family:var(--f-mono);font-size:11px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.1em}
 .tile .fmt{font-family:var(--f-mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .tile .fmt.trial{border-color:var(--busy);color:var(--busy)}
@@ -337,9 +345,9 @@ button.ready.s-pubd:hover{color:var(--fg)}
   <div class="tab" id="tab-feed" role="tabpanel" aria-labelledby="tabBtnFeed">
     <header>
       <div>
-        <div class="eyebrow">NEW BLENDER + PRO PRINT · первая волна 04.12–21.12</div>
+        <div class="eyebrow">NEW BLENDER + PRO PRINT · первая волна с 04.12</div>
         <h1>Лента выходов</h1>
-        <p class="lead">Плитка — один выход. Нажимай на этапы, когда они готовы: голубой значит готово. «Сценарий» раскрывает текст для съёмки. Слоты: Пн / Ср / Пт. Правки сохраняются в общую таблицу — их видим и мы с Claude.</p>
+        <p class="lead">Плитка — один выход. Нажимай на этапы, когда они готовы: голубой значит готово. «Сценарий» раскрывает текст для съёмки. Слоты: Пн / Ср / Пт / Сб, суббота — разборы домашек. Дату меняешь нажатием на число. Правки сохраняются в общую таблицу — их видим и мы с Claude.</p>
       </div>
       <div class="pipe" id="pipe"></div>
       <div class="legend" id="legend"></div>
@@ -508,7 +516,7 @@ let db = null;
 /* ---------- feed ---------- */
 const WD = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
 const CATS = {
-  screen:["NB · Скринкаст Blender",""], plast:["PP · Скринкаст Plasticity",""], useful:["Разбор домашки",""], reply:["Ответ на коммент",""],
+  screen:["NB · Скринкаст Blender",""], plast:["PP · Скринкаст Plasticity",""], useful:["Разбор домашки","Сб"], reply:["Ответ на коммент",""],
   doas:["PP · Вещь в руках",""], carousel:["Карусель",""], case:["Коммерция",""], exp:["Эксперимент",""]
 };
 const STEPS = {
@@ -566,14 +574,30 @@ function makeTile(it, t){
   const d = new Date(it.date + "T12:00:00");
   const top = document.createElement("div"); top.className = "top";
   const when = document.createElement("div"); when.className = "when";
-  const dd = document.createElement("span"); dd.className = "dd";
+  const dd = document.createElement(it.pub ? "span" : "button"); dd.className = "dd";
   dd.textContent = isNaN(d) ? it.date : String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0");
+  if (!it.pub){
+    dd.type = "button"; dd.classList.add("ddbtn"); dd.id = "date-" + it.id; dd.title = "Сменить дату выхода";
+    const di = document.createElement("input"); di.type = "date"; di.className = "ddin"; di.value = it.date || ""; di.tabIndex = -1; di.setAttribute("aria-label", "Дата выхода: " + (it.topic || ""));
+    di.addEventListener("change", () => { if (di.value && di.value !== it.date) moveTile(it, di.value); });
+    dd.addEventListener("click", () => { try { di.showPicker(); } catch(e){ di.focus(); di.click(); } });
+    when.appendChild(di);
+  }
   const wd = document.createElement("span"); wd.className = "wd";
   wd.textContent = (isNaN(d) ? "" : WD[d.getDay()]) + (it.date === t && !it.pub ? " · сегодня" : "");
   when.append(dd, wd);
   const fmt = document.createElement("span"); fmt.className = "fmt" + (it.trial ? " trial" : "");
   fmt.textContent = it.fmt === "carousel" ? "Карусель" : (it.trial ? "Рилс · пробный" : "Рилс");
-  top.append(when, fmt);
+  const tr = document.createElement("div"); tr.className = "tright";
+  const del = document.createElement("button"); del.type = "button"; del.className = "tdel"; del.id = "del-" + it.id;
+  del.textContent = "×"; del.title = "Удалить плитку"; del.setAttribute("aria-label", "Удалить плитку: " + (it.topic || ""));
+  let armed = false;
+  del.addEventListener("click", () => {
+    if (!armed){ armed = true; del.textContent = "Удалить?"; del.classList.add("warn"); setTimeout(() => { armed = false; del.textContent = "×"; del.classList.remove("warn"); }, 3000); return; }
+    delTile(it.id);
+  });
+  tr.append(fmt, del);
+  top.append(when, tr);
   const rub = document.createElement("div"); rub.className = "rubr"; rub.textContent = (CATS[it.cat] || ["Без формата"])[0];
   const ttl = document.createElement("div"); ttl.className = "ttl"; ttl.textContent = it.topic || "";
   tile.append(top, rub, ttl);
@@ -617,7 +641,7 @@ function makeTile(it, t){
   }
   if (Array.isArray(it.refs) && it.refs.length){
     const rr = document.createElement("div"); rr.className = "kwrow";
-    const rl = document.createElement("span"); rl.className = "wd"; rl.textContent = "рефы";
+    const rl = document.createElement("span"); rl.className = "wd"; rl.textContent = "куда ведём";
     rr.appendChild(rl);
     for (const r of it.refs){
       if (!r || !/^https?:\/\//.test(String(r.url || ""))) continue;
@@ -712,6 +736,34 @@ async function setField(id, patch){
   if (!db){ setStatus("Хранилище недоступно: отметка не сохранится."); return; }
   try { await db.doc("feed/" + id).update(patch); setStatus(patch.pub === true ? "Перенесено во «Выпущено»." : patch.pub === false ? "Вернул в ленту." : "Сохранено."); }
   catch(e){ setStatus("Не удалось сохранить. Попробуй ещё раз."); }
+}
+async function delTile(id){
+  if (!db){ setStatus("Хранилище недоступно: плитка не удалится."); return; }
+  try {
+    for (const i of ideas.filter(x => x.tile === id)) await db.doc("ideas/" + i.id).update({tile: ""});
+    await db.doc("feed/" + id).delete();
+    feed = feed.filter(x => x.id !== id); renderFeed(); renderPick();
+    setStatus("Плитка удалена.");
+  } catch(e){ setStatus("Не удалось удалить плитку. Попробуй ещё раз."); }
+}
+async function moveTile(it, date){
+  const busy = feed.filter(x => !x.pub && x.id !== it.id && x.date === date);
+  if (!busy.length){ await setField(it.id, {date}); setStatus("Дата: " + ddmm(date) + " " + wdOf(date) + "."); return; }
+  lastFocus = document.activeElement;
+  const ov = document.createElement("div"); ov.className = "overlay"; ov.id = "ov";
+  const sh = document.createElement("div"); sh.className = "sheet"; sh.setAttribute("role","dialog"); sh.setAttribute("aria-modal","true"); sh.setAttribute("aria-labelledby","shTitle");
+  const h = document.createElement("h3"); h.id = "shTitle"; h.textContent = "На " + ddmm(date) + " " + wdOf(date) + " уже стоит «" + (busy[0].topic || "") + "»" + (busy.length > 1 ? " и ещё " + (busy.length - 1) : "");
+  const n = document.createElement("p"); n.className = "note"; n.textContent = "«" + (it.topic || "") + "» сейчас на " + ddmm(it.date) + " " + wdOf(it.date) + ".";
+  const row = document.createElement("div"); row.className = "srow";
+  const sw = document.createElement("button"); sw.type = "button"; sw.className = "btn"; sw.id = "swapYes"; sw.textContent = "Поменять местами";
+  const both = document.createElement("button"); both.type = "button"; both.className = "btn ghost"; both.id = "swapBoth"; both.textContent = "Поставить оба на " + ddmm(date);
+  const no = document.createElement("button"); no.type = "button"; no.className = "close"; no.textContent = "Отмена";
+  sw.addEventListener("click", async () => { const old = it.date; closeScript(); await setField(busy[0].id, {date: old}); await setField(it.id, {date}); setStatus("Поменял местами: " + ddmm(date) + " ↔ " + ddmm(old) + "."); });
+  both.addEventListener("click", async () => { closeScript(); await setField(it.id, {date}); setStatus("Дата: " + ddmm(date) + "."); });
+  no.addEventListener("click", () => { closeScript(); renderFeed(); });
+  row.append(sw, both, no); sh.append(h, n, row); ov.appendChild(sh);
+  ov.addEventListener("click", e => { if (e.target === ov){ closeScript(); renderFeed(); } });
+  document.body.appendChild(ov); sw.focus();
 }
 let lastFocus = null;
 function openScript(it){
@@ -994,7 +1046,7 @@ function focusTile(id){
   el.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center"});
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
-const SLOT_DAYS = [1,3,5]; /* Пн, Ср, Пт */
+const SLOT_DAYS = [1,3,5,6]; /* Пн, Ср, Пт, Сб */
 let stageFilter = null;
 function stageOf(it){
   const steps = stepsFor(it);
@@ -1043,7 +1095,7 @@ function renderPipe(){
     const w = document.createElement("span"); w.className = "warn"; w.textContent = "нужна съёмка к " + WD[new Date(gap+"T12:00:00").getDay()] + " " + ddmm(gap);
     l1.appendChild(w);
   } else l1.append("Отснятый запас покрывает ближайшие 2 недели");
-  const l2 = document.createElement("span"); l2.textContent = "14 дней · слоты Пн / Ср / Пт";
+  const l2 = document.createElement("span"); l2.textContent = "14 дней · слоты Пн / Ср / Пт / Сб";
   hd.append(l1, l2); box.appendChild(hd);
   const cv = document.createElement("div"); cv.className = "cover";
   for (const d of days){
@@ -1062,7 +1114,7 @@ function renderPipe(){
       bt.addEventListener("click", () => focusTile(x.id));
       c.appendChild(bt);
     }
-    if (!tiles.length && slot){ const e = document.createElement("span"); e.className = "ci empty"; e.textContent = "нет ролика"; e.title = "Слот публикации (Пн/Ср/Пт), на который ничего не стоит"; c.appendChild(e); }
+    if (!tiles.length && slot){ const e = document.createElement("span"); e.className = "ci empty"; e.textContent = "нет ролика"; e.title = "Слот публикации (Пн/Ср/Пт/Сб), на который ничего не стоит"; c.appendChild(e); }
     cv.appendChild(c);
   }
   box.appendChild(cv);
@@ -1369,7 +1421,7 @@ function renderPick(){
     return fo || byOrder(a,b);
   });
   const h2 = document.createElement("h2"); h2.className = "psh"; h2.textContent = "Кандидаты · " + list.length; root.appendChild(h2);
-  const hint = document.createElement("p"); hint.className = "note"; hint.textContent = "Перетащи карточку в съёмочный день или выбери день в «На съёмку…». Ссылки — референсы.";
+  const hint = document.createElement("p"); hint.className = "note"; hint.textContent = "Перетащи карточку в съёмочный день или выбери день в «На съёмку…». Ссылки — референсы и куда ведём.";
   root.appendChild(hint);
   const pg = document.createElement("div"); pg.className = "pool"; dropZone(pg, "");
   if (!list.length){ const p = document.createElement("p"); p.className = "note"; p.textContent = "Пока никого. Попроси Claude подобрать."; pg.appendChild(p); }
