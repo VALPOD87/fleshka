@@ -434,9 +434,9 @@ button.ready.s-pubd:hover{color:var(--fg)}
 (() => {
   const API = "https://script.google.com/macros/s/AKfycbyAHT2l1KbUP-NHfGA9b-urQL48HQ4DEi1loePyu0w463LDVwxZKWAfdpQbjJ_faG-fPw/exec";
   let key = "";
-  const m = location.hash.match(/k=([A-Za-z0-9]+)/);
+  const m = (location.hash + "&" + location.search).match(/[#?&]k=([A-Za-z0-9]+)/);
   try {
-    if (m){ key = m[1]; localStorage.setItem("nbkp-key", key); history.replaceState(null, "", location.pathname + location.search); }
+    if (m){ key = m[1]; localStorage.setItem("nbkp-key", key); history.replaceState(null, "", location.pathname); }
     else key = localStorage.getItem("nbkp-key") || "";
   } catch(e){ if (m) key = m[1]; }
   if (!/^https?:\/\//.test(API) || !key){ window.claude = {use: async () => null}; window.NBKP_NOKEY = !key; return; }
@@ -1443,7 +1443,13 @@ renderIdeas();
 renderPick();
 (async () => {
   try { db = await window.claude?.use?.("db"); } catch(e){ db = null; }
-  if (!db){ setStatus(window.NBKP_NOKEY ? "Открой страницу по ссылке с ключом от Валеры — без него таблица не подключится." : "Хранилище ещё не подключено."); renderFeed(); renderIdeas(); renderPick(); return; }
+  if (!db){ setStatus(window.NBKP_NOKEY ? "Нужен ключ от Валеры — вставь его в поле выше." : "Хранилище ещё не подключено.");
+    if (window.NBKP_NOKEY){
+      const box = document.createElement("form"); box.className = "add"; box.id = "keyForm";
+      box.innerHTML = '<h2>Ключ доступа</h2><div class="field"><label for="kIn">Вставь ключ, который прислал Валера</label><input id="kIn" autocomplete="off" placeholder="например, 1a2b3c4d5e"></div><button type="submit">Открыть план</button>';
+      box.addEventListener("submit", e => { e.preventDefault(); const v = document.getElementById("kIn").value.replace(/.*k=/, "").trim(); if (!v) return; try { localStorage.setItem("nbkp-key", v); } catch(x){} location.href = location.pathname + "?k=" + encodeURIComponent(v); });
+      const feedEl = document.getElementById("feed"); feedEl.parentNode.insertBefore(box, feedEl);
+    } renderFeed(); renderIdeas(); renderPick(); return; }
   
   db.collection("feed").onSnapshot(snap => {
     feed = snap.docs.map(d => ({id: d.id, ...(d.data() || {})}));
