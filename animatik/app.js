@@ -423,7 +423,7 @@ function curveUI(ck) {
   const name = () => { const e = get(), p = PRESETS.find(([, q]) => JSON.stringify(q) === JSON.stringify(e)); $('curveName').textContent = p ? p[0] : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', '); };
   let g = drawCurve(cv, get(), 16, true); name();
   document.querySelectorAll('[data-thumb]').forEach(c => drawCurve(c, PRESETS[+c.dataset.thumb][1], 3, false));
-  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { push(); const e = PRESETS[+b.dataset.preset][1]; if (e === SMOOTH) delete ck.k.e; else ck.k.e = Array.isArray(e) ? e.slice() : e; saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); });
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { push(); const e = PRESETS[+b.dataset.preset][1]; const ks = multi.size > 1 ? [...multi].filter(k => k.v !== undefined && typeof k.v !== 'string') : [ck.k]; for (const k of ks) { if (e === SMOOTH) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; } saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); });
   cv.onmousedown = ev => {
     let e = get(); if (e === 'hold') return; e = e.slice();
     const r = cv.getBoundingClientRect(), pt = m => [(m.clientX - r.left - g.pad) / g.w, (r.bottom - m.clientY - g.pad - g.h * 0.19) / (g.h * 0.62)];
@@ -437,7 +437,8 @@ function curveUI(ck) {
 
 // ---------- таймлайн ----------
 const tl = $('tl'), tx = tl.getContext('2d');
-let TV = { pps: 12, off: 0 }, ROWS = [];
+let TV = { pps: 12, off: 0 }, ROWS = [], BOX = null;
+const multi = new Set();           // выделенные ключи (сами объекты ключей выбранного объекта)
 const LBL = 96;                       // ширина колонки с названиями строк
 const t2x = t => LBL + (t - TV.off) * TV.pps, x2t = px => (px - LBL) / TV.pps + TV.off;
 function drawTL() {
@@ -455,6 +456,7 @@ function drawTL() {
     a += s.dur;
   });
   ROWS = []; const o = selObj(); let y = yS + hS + 16;
+  { const live = new Set(); if (o) for (const n in o.tr) for (const k of o.tr[n]) live.add(k); for (const k of [...multi]) if (!live.has(k)) multi.delete(k); }
   if (o) {
     const rows = [['sum', o.name, null]].concat(TRACKS[o.kind].filter(d => o.tr[d[0]] && o.tr[d[0]].length && (o.own.sw || {})[d[0]]));
     for (const [n, , kind] of rows) {
@@ -462,7 +464,7 @@ function drawTL() {
       const keys = n === 'sum' ? sumTimes(o.tr, o.own.sw).map(t => ({ t })) : o.tr[n];
       keys.forEach((k, j) => {
         const x = t2x(k.t + o.off); if (x < LBL - 4) return;
-        const on = selKey && (n === 'sum' ? selKey.sum !== undefined && Math.abs(selKey.sum - k.t) < 1e-4 : selKey.tr === n && selKey.i === j);
+        const on = n !== 'sum' && multi.has(k) || selKey && (n === 'sum' ? selKey.sum !== undefined && Math.abs(selKey.sum - k.t) < 1e-4 : selKey.tr === n && selKey.i === j);
         diamond(x, y, on, n === 'sum', n !== 'sum' && (kind === 'step' || k.e === 'hold'), Array.isArray(k.e));
       });
       ROWS.push({ y, n, keys, off: o.off });
@@ -473,6 +475,7 @@ function drawTL() {
   if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yS + hS + 18); }
   ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
+  if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(39,211,230,.12)'; tx.strokeStyle = '#27d3e6'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
   function diamond(x, y, on, sum, hold, custom) {
     const r = sum ? 5 : 6; tx.beginPath();
     if (hold) tx.rect(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2);
@@ -544,12 +547,14 @@ window.addEventListener('mousemove', e => {
     else { const p = prop(drag.obj.id), q = val(p.tr.pos, T, 'vec'); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); }
     return frame();
   }
+  if (drag.box) { const [px, py] = mpos(e, tl), [x0, y0] = drag.box; BOX = [Math.min(x0, px), Math.min(y0, py), Math.max(x0, px), Math.max(y0, py)]; return drawTL(); }
   if (drag.tl) {
     const [px] = mpos(e, tl);
     if (drag.tl === 'scrub') T = snap(clamp(x2t(px), 0, total() - 1 / FPS));
     else if (drag.tl.row) {
       const r = drag.tl.row, o = selObj(), t = Math.max(0, R3(snap(x2t(px) - r.off))); once();
       if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
+      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = Math.max(0, R3(snap(t0 + dt))); }
       else drag.tl.key.t = t;
       T = clamp(t + r.off, 0, total() - 1 / FPS);
     } else if (drag.tl.edge !== undefined) {
@@ -560,6 +565,15 @@ window.addEventListener('mousemove', e => {
   }
 });
 window.addEventListener('mouseup', () => {
+  if (drag && drag.box) {
+    const [x0, y0, x1, y1] = BOX, o = selObj(); BOX = null;
+    if (o && (x1 - x0 > 3 || y1 - y0 > 3)) for (const r of ROWS) {
+      if (r.y < y0 - 8 || r.y > y1 + 8) continue;
+      for (const k of r.keys) { const x = t2x(k.t + r.off); if (x < x0 - 6 || x > x1 + 6) continue; if (r.n === 'sum') { for (const n in o.tr) if ((o.own.sw || {})[n]) for (const q of o.tr[n]) if (Math.abs(q.t - k.t) < 1e-4) multi.add(q); } else multi.add(k); }
+    }
+    if (multi.size === 1 && o) { const k = [...multi][0]; for (const n in o.tr) if (o.tr[n].includes(k)) selKey = { tr: n, i: o.tr[n].indexOf(k) }; }
+    drag = null; drawInsp(); return frame();
+  }
   if (drag && drag.moved) {
     const o = selObj();
     if (o) { const k = drag.tl && drag.tl.row && drag.tl.row.n !== 'sum' && drag.tl.key; for (const n in o.tr) sortT(o.tr[n]); if (k) selKey = { tr: drag.tl.row.n, i: o.tr[drag.tl.row.n].indexOf(k) }; }
@@ -572,10 +586,16 @@ tl.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, tl), h = tlHit(px, py);
   if (h && h.row) {
     const k = h.row.keys[h.j];
-    selKey = h.row.n === 'sum' ? { sum: k.t } : { tr: h.row.n, i: h.j };
-    T = clamp(k.t + h.row.off, 0, total() - 1 / FPS); drag = { tl: { row: h.row, key: k, t0: k.t }, moved: false };
+    if (h.row.n === 'sum') { multi.clear(); selKey = { sum: k.t }; }
+    else {
+      if (e.shiftKey) { const c = curKey(); if (c) multi.add(c.k); multi.has(k) ? multi.delete(k) : multi.add(k); }
+      else if (!multi.has(k)) { multi.clear(); multi.add(k); }
+      selKey = { tr: h.row.n, i: h.j };
+    }
+    T = clamp(k.t + h.row.off, 0, total() - 1 / FPS); drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]) }, moved: false };
   } else if (h) drag = { tl: h, moved: false };
-  else { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
+  else if (py < drawTL.yS + drawTL.hS + 4) { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
+  else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
   drawInsp(); frame();
 });
 tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); tl.style.cursor = h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
@@ -590,15 +610,16 @@ $('bHero').onclick = () => { const name = prompt('Имя персонажа', '�
 $('bProp').onclick = () => { const name = prompt('Название предмета', 'ПРЕДМЕТ'); if (!name) return; push(); const id = uniq(name, SC.props); SC.props.push({ id, shape: 'box', size: [0.3, 0.2, 0.12], color: [0.95, 0.93, 0.88], tr: { pos: [{ t: R3(T), v: [R3(MV.cx), R3(MV.cy), 0.84] }], rot: [], vis: T > 0.01 ? [{ t: 0, v: 0 }, { t: R3(T), v: 1 }] : [] } }); sel = { kind: 'prop', id }; selKey = null; changed(true); };
 $('bShot').onclick = () => { push(); const sh = shotAt(T), c = camState(sh.s, sh.ts), end = sh.start + sh.s.dur; ripple(end, 3); const n = uniq(String(sh.s.id) + '_1', SC.shots); SC.shots.splice(sh.i + 1, 0, { id: n, dur: 3, plan: sh.s.plan, act: '', tr: { pos: [{ t: 0, v: c.pos.map(R3) }], aim: [{ t: 0, v: c.aim.map(R3) }], lens: [{ t: 0, v: Math.round(c.lens) }] } }); T = end; sel = { kind: 'cam' }; selKey = null; fitTL(); drawList(); changed(); };
 function delKey() {
-  const o = selObj(); if (!o || !selKey) return; push();
+  const o = selObj(); if (!o || (!selKey && !multi.size)) return; push(); if (!selKey) selKey = {};
   const drop = (n, k) => { const ks = o.tr[n]; if (ks.length < 2 && (o.kind === 'cam' || n === 'pos')) return; ks.splice(ks.indexOf(k), 1); };
-  if (selKey.sum !== undefined) { for (const n in o.tr) for (const k of o.tr[n].filter(k => Math.abs(k.t - selKey.sum) < 1e-4)) drop(n, k); }
-  else { const k = o.tr[selKey.tr][selKey.i]; if (k) drop(selKey.tr, k); }
+  if (multi.size > 1) { for (const n in o.tr) for (const k of o.tr[n].filter(k => multi.has(k))) drop(n, k); multi.clear(); }
+  else if (selKey.sum !== undefined) { for (const n in o.tr) for (const k of o.tr[n].filter(k => Math.abs(k.t - selKey.sum) < 1e-4)) drop(n, k); }
+  else { const k = selKey.tr !== undefined ? o.tr[selKey.tr][selKey.i] : [...multi][0]; if (k) for (const n in o.tr) if (o.tr[n].includes(k)) drop(n, k); multi.clear(); }
   selKey = null; changed();
 }
 $('bDelKey').onclick = delKey;
 function delSel() {                  // клавиша B: выбранный ключ, а если ключ не выбран — сам объект
-  if (selKey) return delKey();
+  if (selKey || multi.size) return delKey();
   if (!sel || sel.kind === 'cam') return;
   push(); if (sel.kind === 'hero') SC.heroes = SC.heroes.filter(h => h.id !== sel.id); else SC.props = SC.props.filter(p => p.id !== sel.id);
   sel = null; changed(true);
@@ -722,4 +743,4 @@ try { init = JSON.parse(localStorage.getItem('valpod_animatik')); } catch (e) { 
 window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
