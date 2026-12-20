@@ -1,0 +1,117 @@
+// Модель сцены: дорожки ключей по параметрам, кривые, перевод старого формата.
+// Ключ: { t, v, e }. e — кривая отрезка ОТ этого ключа до следующего:
+// нет — плавно, 'hold' — скачок, [x1,y1,x2,y2] — кривая Безье как в After Effects.
+export const SMOOTH = [0.42, 0, 0.58, 1], LINEAR = [0, 0, 1, 1];
+export const PRESETS = [
+  ['Плавно', SMOOTH], ['Линейно', LINEAR], ['Разгон', [0.5, 0, 1, 1]], ['Торможение', [0, 0, 0.3, 1]],
+  ['Мягкий старт', [0.7, 0, 0.84, 0]], ['Мягкий финиш', [0.16, 1, 0.3, 1]], ['Резко-плавно', [0.85, 0, 0.15, 1]],
+  ['С замахом', [0.36, 0, 0.66, -0.4]], ['С перелётом', [0.34, 1.4, 0.64, 1]], ['Скачок', 'hold']];
+export function bez(e, u) {
+  const [x1, y1, x2, y2] = e;
+  if (x1 === y1 && x2 === y2) return u;
+  const f = (a, b, s) => ((1 - 3 * b + 3 * a) * s + (3 * b - 6 * a)) * s * s + 3 * a * s;
+  let lo = 0, hi = 1, s = u;
+  for (let i = 0; i < 24; i++) { const x = f(x1, x2, s); if (Math.abs(x - u) < 1e-5) break; if (x < u) lo = s; else hi = s; s = (lo + hi) / 2; }
+  return f(y1, y2, s);
+}
+export const ez = (e, u) => e === 'hold' ? 0 : bez(e || SMOOTH, u);
+const lerp = (a, b, u) => a + (b - a) * u;
+export const L = {
+  num: lerp,
+  vec: (a, b, u) => a.map((x, i) => lerp(x, b[i], u)),
+  ang: (a, b, u) => a + ((((b - a) % 360) + 540) % 360 - 180) * u,
+};
+export function seg(keys, t) {
+  if (!keys || !keys.length) return null;
+  let i = -1;
+  for (let k = 0; k < keys.length; k++) if (keys[k].t <= t + 1e-6) i = k;
+  if (i < 0) return { a: keys[0], b: null, u: 0 };
+  const a = keys[i], b = keys[i + 1];
+  return { a, b: b || null, u: b ? Math.min(1, Math.max(0, (t - a.t) / Math.max(1e-6, b.t - a.t))) : 0 };
+}
+export function val(keys, t, kind, dflt) {
+  const s = seg(keys, t); if (!s) return dflt;
+  if (!s.b || s.a.e === 'hold') return s.a.v;
+  return L[kind](s.a.v, s.b.v, ez(s.a.e, s.u));
+}
+export const step = (keys, t, dflt) => { const s = seg(keys, t); return s ? (s.a.t <= t + 1e-6 ? s.a.v : dflt) : dflt; };
+export const HGT = (m, kid) => m === 'sit' ? [0.45, kid ? 0.42 : 0.62] : m === 'lap' ? [0.62, 0.42] : [0, kid ? 0.95 : 1.42];
+
+// поворот корпуса: ручные ключи + автоповорот по ходу там, где ручных ключей на отрезке движения нет
+export function rotKeys(h) {
+  const pos = h.tr.pos, man = h.tr.rot || [], ev = man.map(k => ({ t: k.t, o: 0, k }));
+  for (let i = 0; i + 1 < pos.length; i++) {
+    const a = pos[i], b = pos[i + 1], dx = b.v[0] - a.v[0], dy = b.v[1] - a.v[1];
+    if (a.e === 'hold' || Math.hypot(dx, dy) < 0.08) continue;
+    if (man.some(k => k.t > a.t + 1e-6 && k.t <= b.t + 1e-6)) continue;
+    ev.push({ t: a.t, o: 1, a, b, dir: Math.atan2(dy, dx) * 180 / Math.PI });
+  }
+  ev.sort((x, y) => x.t - y.t || x.o - y.o);
+  const out = [];
+  for (const e of ev) {
+    if (!e.o) { out.push(e.k); continue; }
+    const h0 = out.length ? out[out.length - 1].v : e.dir, d = e.b.t - e.a.t;
+    out.push({ t: e.a.t, v: h0, auto: 1 }, { t: e.a.t + d * 0.3, v: e.dir, auto: 1 }, { t: e.b.t, v: e.dir, auto: 1 });
+  }
+  return out;
+}
+export function heroState(h, t) {
+  const pose = step(h.tr.pose, t, 'stand'); if (pose === 'off') return null;
+  const p = val(h.tr.pos, t, 'vec', [0, 0]);
+  let [base, hgt] = HGT(pose, h.kid);
+  const nx = (h.tr.pose || []).find(k => k.t > t + 1e-6);       // плавно садится и встаёт за 0,45 с до ключа позы
+  if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
+  return { x: p[0], y: p[1], r: val(rotKeys(h), t, 'ang', 0), head: val(h.tr.head, t, 'ang', 0), base, hgt, m: pose };
+}
+export function propState(p, t) {
+  if (!step(p.tr.vis, t, 1)) return null;
+  return val(p.tr.pos, t, 'vec', null);
+}
+export const propRot = (p, t) => val(p.tr.rot, t, 'vec', [0, 0, 0]);
+export function camState(s, ts) {
+  return { pos: val(s.tr.pos, ts, 'vec'), aim: val(s.tr.aim, ts, 'vec'), lens: val(s.tr.lens, ts, 'num') };
+}
+export function staticPos(keys, t, fallback) {      // анимация декораций из старого формата (дверь, стул)
+  const s = seg(keys, t); if (!s || !s.a) return fallback;
+  if (!s.b || Math.hypot(s.b.p[0] - s.a.p[0], s.b.p[1] - s.a.p[1]) > 5) return s.a.p;
+  const u = bez(SMOOTH, s.u); return s.a.p.map((x, i) => lerp(x, s.b.p[i], u));
+}
+
+// ---------- перевод сцены из первого формата (один ключ на всё) ----------
+const R3 = v => Math.round(v * 1000) / 1000;
+export function migrate(sc) {
+  if (sc.v === 2) return sc;
+  for (const h of sc.heroes || []) {
+    if (h.tr) continue;
+    const tr = { pos: [], rot: [], head: [], pose: [] }; let last = null;
+    for (const k of h.keys || []) {
+      if (k.off) { tr.pose.push({ t: k.t, v: 'off' }); if (last) { tr.pos.push({ t: k.t, v: [last.x, last.y], e: 'hold' }); tr.rot.push({ t: k.t, v: last.r, e: 'hold' }); } continue; }
+      tr.pos.push({ t: k.t, v: [k.x, k.y] }); tr.rot.push({ t: k.t, v: k.r }); last = k;
+      const lp = tr.pose[tr.pose.length - 1]; if (!lp || lp.v !== k.m) tr.pose.push({ t: k.t, v: k.m });
+    }
+    for (const k of h.head || []) tr.head.push({ t: k.t, v: k.a });
+    h.tr = tr; delete h.keys; delete h.head;
+  }
+  for (const p of sc.props || []) {
+    if (p.tr) continue;
+    const tr = { pos: [], vis: [] }; let last = null, on = null;
+    for (const k of p.keys || []) {
+      if (k.off) { if (on !== 0) tr.vis.push({ t: k.t, v: 0 }); on = 0; if (last) tr.pos.push({ t: k.t, v: last.slice(), e: 'hold' }); continue; }
+      if (on !== 1) tr.vis.push({ t: k.t, v: 1 }); on = 1;
+      const pk = tr.pos[tr.pos.length - 1];
+      if (pk && pk.e !== 'hold' && Math.hypot(k.p[0] - pk.v[0], k.p[1] - pk.v[1]) > 5) pk.e = 'hold';
+      tr.pos.push({ t: k.t, v: k.p.slice() }); last = k.p;
+    }
+    if (tr.vis.length && tr.vis[0].v === 1 && tr.vis[0].t > 0) tr.vis.unshift({ t: 0, v: 0 });
+    p.tr = tr; delete p.keys;
+  }
+  for (const s of sc.shots || []) {
+    if (s.tr) continue;
+    const tr = { pos: [], aim: [], lens: [] }, one = s.cam.length === 1;
+    for (const k of s.cam) { const t = one ? 0 : R3(k.t * s.dur); tr.pos.push({ t, v: k.pos.slice() }); tr.aim.push({ t, v: k.aim.slice() }); }
+    tr.lens.push({ t: 0, v: s.cam[0].lens });
+    if (s.cam.some(k => k.lens !== s.cam[0].lens)) tr.lens = s.cam.map(k => ({ t: R3(k.t * s.dur), v: k.lens }));
+    s.tr = tr; delete s.cam;
+  }
+  sc.v = 2; return sc;
+}

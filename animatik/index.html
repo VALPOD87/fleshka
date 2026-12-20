@@ -12,8 +12,8 @@
   button { cursor:pointer; white-space:nowrap; }
   button:hover { border-color:var(--acc); }
   button.on { background:var(--acc); color:#04252a; border-color:var(--acc); }
-  input[type=number] { width:64px; } input[type=text] { width:100%; }
-  #app { display:grid; grid-template-rows:auto 1fr 190px; height:100%; }
+  input[type=number] { width:64px; } input.n3 { width:52px; padding:5px 4px; } input[type=text] { width:100%; }
+  #app { display:grid; grid-template-rows:auto 1fr 236px; height:100%; }
   #bar { display:flex; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   #bar .sp { flex:1; } #bar b { margin-right:8px; letter-spacing:.04em; }
   #mid { display:grid; grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr) 250px; min-height:0; }
@@ -34,9 +34,17 @@
   #list li.sel { background:#23303a; } #list i { width:10px; height:10px; border-radius:2px; display:inline-block; }
   #tl { display:block; width:100%; height:100%; background:#14181b; border-top:1px solid var(--line); cursor:default; }
   #file { display:none; }
+  .dim { color:var(--dim); font-size:11px; }
+  .kbtn { padding:2px 6px; color:var(--dim); } .kbtn.on { background:none; color:var(--key); border-color:var(--key); }
+  #side textarea { width:100%; background:#232930; color:inherit; border:1px solid var(--line); border-radius:6px; font:inherit; padding:5px 8px; }
+  #curve { display:block; border:1px solid var(--line); border-radius:6px; cursor:pointer; margin:4px 0; }
+  #presets button { padding:2px; line-height:0; } #presets canvas { display:block; border-radius:3px; }
+  #modal { position:fixed; left:50%; top:54px; transform:translateX(-50%); background:#04252a; color:#bff4fb; border:1px solid var(--acc); border-radius:8px; padding:6px 12px; display:none; z-index:5; }
+  #prog { position:fixed; inset:0; background:rgba(8,10,12,.82); display:none; align-items:center; justify-content:center; z-index:9; font-size:15px; }
 </style>
 </head>
 <body>
+<div id="modal"></div><div id="prog"></div>
 <div id="app">
   <div id="bar">
     <b>АНИМАТИК</b>
@@ -47,16 +55,16 @@
     <button id="bDelKey" title="Delete">Удалить ключ</button>
     <button id="bUndo" title="Ctrl+Z">Отменить</button>
     <span class="sp"></span>
-    <span id="tc" style="color:var(--dim)"></span>
+    <span id="fname" class="dim"></span><span id="tc" style="color:var(--dim)"></span>
     <button id="bNew">Новая</button>
     <button id="bOpen">Открыть</button>
     <button id="bSave">Сохранить</button>
     <label style="color:var(--dim)"><input type="checkbox" id="cPlate" checked> плашка</label>
-    <button id="bRec">Видео</button>
+    <button id="bRec" title="mp4 с плашкой и чистая версия">Рендер</button>
     <input type="file" id="file" accept=".json">
   </div>
   <div id="mid">
-    <div id="mapWrap"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать. Клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать карту.</div></div>
+    <div id="mapWrap"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать. Клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать карту. G, R, S — двигать, вращать, размер; B — удалить.</div></div>
     <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div></div></div>
     <div id="side">
       <h3>Объекты</h3>

@@ -1,76 +1,51 @@
-// Аниматик VALPOD — редактор болванки: карта сверху, вид камеры, таймлайн с ключами.
-// Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — абсолютное, в секундах.
+// Аниматик VALPOD — редактор болванки: карта сверху, вид камеры, таймлайн с ключами по параметрам.
+// Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
+// ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
+import { PRESETS, SMOOTH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js';
+import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
 const FPS = 24, WALK = 0.7;
 const SIZES = [['Деталь', 0.4], ['Крупный', 0.75], ['Молочный', 1.0], ['Поясной', 1.5], ['Средний', 2.3], ['Общий', 4.5]];
-const ease = u => u * u * (3 - 2 * u);
-const lerp = (a, b, u) => a + (b - a) * u;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const R3 = v => Math.round(v * 1000) / 1000;
+const snap = t => Math.round(t * FPS) / FPS;
+const TRACKS = {
+  hero: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'ang'], ['head', 'Голова', 'ang'], ['pose', 'Поза', 'step']],
+  prop: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'vec'], ['vis', 'Видимость', 'step']],
+  cam: [['pos', 'Позиция', 'vec'], ['aim', 'Прицел', 'vec'], ['lens', 'Объектив', 'num']],
+};
 
-// ---------- сцена-данные ----------
 function demoScene() {
-  return { fps: 24, name: 'Новая сцена',
+  return { v: 2, fps: 24, name: 'Новая сцена',
     statics: [
       { id: 'Пол', shape: 'box', size: [10, 8, 0.02], pos: [0, 0, -0.01], rot: 0, color: [0.25, 0.27, 0.28] },
       { id: 'Стена', shape: 'box', size: [10, 0.15, 3], pos: [0, 3, 1.5], rot: 0, color: [0.32, 0.32, 0.33] },
       { id: 'Стол', shape: 'box', size: [0.9, 1.6, 0.04], pos: [0, 0.8, 0.75], rot: 0, color: [0.62, 0.46, 0.3] }],
     heroes: [
-      { id: 'ОНА', color: [0.85, 0.55, 0.12], kid: false, keys: [{ t: 0, x: -2.2, y: -0.4, r: 20, m: 'stand' }, { t: 2.5, x: -0.75, y: 0.5, r: 0, m: 'stand' }, { t: 3.1, x: -0.75, y: 0.5, r: 0, m: 'sit' }], head: [] },
-      { id: 'ОН', color: [0.15, 0.3, 0.6], kid: false, keys: [{ t: 0, x: 0.75, y: 0.8, r: 180, m: 'sit' }], head: [] }],
+      { id: 'ОНА', color: [0.85, 0.55, 0.12], kid: false, tr: { pos: [{ t: 0, v: [-2.2, -0.4] }, { t: 2.5, v: [-0.75, 0.5] }], rot: [], head: [], pose: [{ t: 0, v: 'stand' }, { t: 3.1, v: 'sit' }] } },
+      { id: 'ОН', color: [0.15, 0.3, 0.6], kid: false, tr: { pos: [{ t: 0, v: [0.75, 0.8] }], rot: [{ t: 0, v: 180 }], head: [], pose: [{ t: 0, v: 'sit' }] } }],
     props: [],
     shots: [
-      { id: '1', dur: 3.5, plan: 'Общий', act: 'Она подходит и садится.', cam: [{ t: 0, pos: [-1.2, -3.2, 1.4], aim: [0, 0.6, 1.0], lens: 28 }] },
-      { id: '2', dur: 3, plan: 'Поясной', act: 'Он слушает.', cam: [{ t: 0, pos: [-1.3, -0.9, 1.25], aim: [0.75, 0.8, 1.05], lens: 60 }] }] };
+      { id: '1', dur: 3.5, plan: 'Общий', act: 'Она подходит и садится.', tr: { pos: [{ t: 0, v: [-1.2, -3.2, 1.4] }], aim: [{ t: 0, v: [0, 0.6, 1.0] }], lens: [{ t: 0, v: 28 }] } },
+      { id: '2', dur: 3, plan: 'Поясной', act: 'Он слушает.', tr: { pos: [{ t: 0, v: [-1.3, -0.9, 1.25] }], aim: [{ t: 0, v: [0.75, 0.8, 1.05] }], lens: [{ t: 0, v: 60 }] } }] };
 }
-let SC, T = 0, playing = false, sel = null, selKey = -1, undo = [];
-// sel: {kind:'hero'|'prop'|'cam', id}
+let SC, T = 0, playing = false, sel = null, selKey = null, undo = [];
+// sel: {kind:'hero'|'prop'|'cam', id};  selKey: {tr, i} — ключ дорожки, {sum: t} — все ключи момента
 
 const total = () => SC.shots.reduce((s, x) => s + x.dur, 0);
+const shotStart = i => SC.shots.slice(0, i).reduce((s, x) => s + x.dur, 0);
 function shotAt(t) {
   let a = 0;
-  for (let i = 0; i < SC.shots.length; i++) { const s = SC.shots[i]; if (t < a + s.dur || i === SC.shots.length - 1) return { i, s, start: a, u: clamp((t - a) / s.dur, 0, 1) }; a += s.dur; }
+  for (let i = 0; i < SC.shots.length; i++) { const s = SC.shots[i]; if (t < a + s.dur - 1e-6 || i === SC.shots.length - 1) return { i, s, start: a, ts: clamp(t - a, 0, s.dur) }; a += s.dur; }
 }
-const shotStart = i => SC.shots.slice(0, i).reduce((s, x) => s + x.dur, 0);
-function pair(keys, t) {           // соседние ключи по времени
-  if (!keys || !keys.length) return null;
-  let i = -1;
-  for (let k = 0; k < keys.length; k++) if (keys[k].t <= t + 1e-6) i = k;
-  if (i < 0) return { a: null, b: keys[0], u: 0 };
-  const a = keys[i], b = keys[i + 1];
-  return { a, b, u: b ? clamp((t - a.t) / Math.max(1e-6, b.t - a.t), 0, 1) : 0 };
-}
-const HGT = (m, kid) => m === 'sit' ? [0.45, kid ? 0.42 : 0.62] : m === 'lap' ? [0.62, 0.42] : [0, kid ? 0.95 : 1.42];
-function heroAt(h, t) {
-  const p = pair(h.keys, t);
-  if (!p || !p.a || p.a.off) return null;
-  const a = p.a, b = p.b;
-  if (!b || b.off) { const [bs, hg] = HGT(a.m, h.kid); return { x: a.x, y: a.y, r: a.r, base: bs, hgt: hg, m: a.m }; }
-  const u = ease(p.u), ha = HGT(a.m, h.kid), hb = HGT(b.m, h.kid);
-  let dr = ((b.r - a.r + 540) % 360) - 180;
-  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), r: a.r + dr * u, base: lerp(ha[0], hb[0], u), hgt: lerp(ha[1], hb[1], u), m: u < 0.5 ? a.m : b.m };
-}
-function headAt(h, t) {
-  const p = pair(h.head, t); if (!p || !p.a) return 0;
-  return p.b ? lerp(p.a.a, p.b.a, ease(p.u)) : p.a.a;
-}
-function posAt(keys, t, fallback) {
-  const p = pair(keys, t);
-  if (!p) return fallback || null;
-  if (!p.a) return fallback || null;
-  if (p.a.off) return null;
-  if (!p.b || p.b.off) return p.a.p;
-  const jump = Math.hypot(p.b.p[0] - p.a.p[0], p.b.p[1] - p.a.p[1]) > 5;
-  if (jump) return p.a.p;
-  const u = ease(p.u); return [0, 1, 2].map(i => lerp(p.a.p[i], p.b.p[i], u));
-}
-function camAt(s, u) {
-  const p = pair(s.cam, u) || {};
-  const a = p.a || s.cam[0], b = p.b;
-  if (!b || !p.a) return { pos: a.pos.slice(), aim: a.aim.slice(), lens: a.lens };
-  const e = ease(p.u), L = (x, y) => [0, 1, 2].map(i => lerp(x[i], y[i], e));
-  return { pos: L(a.pos, b.pos), aim: L(a.aim, b.aim), lens: lerp(a.lens, b.lens, e) };
+const hero = id => SC.heroes.find(h => h.id === id), prop = id => SC.props.find(p => p.id === id);
+function selObj() {        // выбранный объект: его дорожки и сдвиг их времени относительно ролика
+  if (!sel) return null;
+  if (sel.kind === 'cam') { const sh = shotAt(T); return { tr: sh.s.tr, off: sh.start, kind: 'cam', name: 'Камера шота ' + sh.s.id }; }
+  const o = sel.kind === 'hero' ? hero(sel.id) : prop(sel.id);
+  return o ? { tr: o.tr, off: 0, kind: sel.kind, name: o.id, o } : null;
 }
 
 // ---------- three ----------
@@ -102,7 +77,7 @@ function rebuild() {
     g.add(body, head);
     let badge = null;
     if (h.badge) { badge = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.055, 0.045), mat([0.1, 0.55, 0.35])); g.add(badge); }
-    root.add(g); M.heroes[h.id] = { g, body, head, badge, hs };
+    root.add(g); M.heroes[h.id] = { g, body, head, badge };
   }
   for (const p of SC.props) {
     const m = meshOf(p.shape || 'box', p.size, p.color);
@@ -113,18 +88,18 @@ function rebuild() {
 }
 function apply(t) {
   for (const [s, m] of M.statics) {
-    if (s.keys) { const p = posAt(s.keys, t, s.pos); if (p) m.position.copy(V(p)); }
-    if (s.ckeys) { const p = pair(s.ckeys, t); const c = (p && p.a ? p.a : s.ckeys[0]).c; m.material.color.setRGB(c[0], c[1], c[2]); }
+    if (s.keys) m.position.copy(V(staticPos(s.keys, t, s.pos)));
+    if (s.ckeys) { const p = seg(s.ckeys, t), c = (p && p.a.t <= t ? p.a : s.ckeys[0]).c; m.material.color.setRGB(c[0], c[1], c[2]); }
   }
   for (const h of SC.heroes) {
-    const o = M.heroes[h.id], st = heroAt(h, t); o.g.visible = !!st; if (!st) continue;
+    const o = M.heroes[h.id], st = heroState(h, t); o.g.visible = !!st; if (!st) continue;
     o.g.position.set(st.x, 0, -st.y); o.g.rotation.y = st.r * Math.PI / 180;
     o.body.scale.y = st.hgt; o.body.position.y = st.base + st.hgt / 2;
-    o.head.position.y = st.base + st.hgt + (h.kid ? 0.11 : 0.14); o.head.rotation.y = headAt(h, t) * Math.PI / 180;
+    o.head.position.y = st.base + st.hgt + (h.kid ? 0.11 : 0.14); o.head.rotation.y = st.head * Math.PI / 180;
     if (o.badge) o.badge.position.set(0.235, st.base + st.hgt - 0.2, -0.12);
   }
-  for (const p of SC.props) { const m = M.props[p.id], q = posAt(p.keys, t); m.visible = !!q; if (q) m.position.copy(V(q)); }
-  const sh = shotAt(t), c = camAt(sh.s, sh.u);
+  for (const p of SC.props) { const m = M.props[p.id], q = propState(p, t); m.visible = !!q; if (!q) continue; m.position.copy(V(q)); const r = propRot(p, t).map(d => d * Math.PI / 180); m.rotation.set(r[0], r[2], -r[1], 'YXZ'); }
+  const sh = shotAt(t), c = camState(sh.s, sh.ts);
   cam.fov = 2 * Math.atan((18 / c.lens) * (9 / 16)) * 180 / Math.PI; cam.updateProjectionMatrix();
   cam.position.copy(V(c.pos)); cam.up.set(0, 1, 0); cam.lookAt(V(c.aim));
   return { sh, c };
@@ -132,14 +107,13 @@ function apply(t) {
 
 // ---------- карта ----------
 const map = $('map'), mx = map.getContext('2d');
+const DPR = Math.min(2, window.devicePixelRatio || 1);
 let MV = { cx: 0, cy: 0.5, k: 70 }, lastShot = -1;
 const w2s = (x, y) => [map.width / 2 + (x - MV.cx) * MV.k * DPR, map.height / 2 - (y - MV.cy) * MV.k * DPR];
 const s2w = (px, py) => [MV.cx + (px * DPR - map.width / 2) / (MV.k * DPR), MV.cy - (py * DPR - map.height / 2) / (MV.k * DPR)];
-const DPR = Math.min(2, window.devicePixelRatio || 1);
 const css = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`;
 function drawMap(st) {
   const W = map.width, H = map.height; mx.fillStyle = '#15191c'; mx.fillRect(0, 0, W, H);
-  // сетка 1 м
   mx.strokeStyle = '#1e2428'; mx.lineWidth = 1; mx.beginPath();
   const [x0, y1] = s2w(0, 0), [x1, y0] = s2w(W / DPR, H / DPR);
   for (let x = Math.floor(x0); x <= x1; x++) { const [px] = w2s(x, 0); mx.moveTo(px, 0); mx.lineTo(px, H); }
@@ -157,84 +131,101 @@ function drawMap(st) {
     if (s.size[2] < 0.03 && s.size[0] > 3) rect(p, s.size, s.rot, null, '#2c343a');
     else { mx.globalAlpha = s.size[2] > 2 ? 0.9 : 0.55; rect(p, s.size, s.rot, css(s.color)); mx.globalAlpha = 1; }
   }
-  for (const p of SC.props) { const q = posAt(p.keys, T); if (!q) continue; rect(q, [Math.max(p.size[0], 0.08), Math.max(p.size[1], 0.08)], 0, css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : null); }
-  // камера
+  for (const p of SC.props) { const q = propState(p, T); if (!q) continue; rect(q, [Math.max(p.size[0], 0.08), Math.max(p.size[1], 0.08)], propRot(p, T)[2], css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : null); }
   const c = st.c, [cx, cy] = w2s(c.pos[0], c.pos[1]), [ax, ay] = w2s(c.aim[0], c.aim[1]);
   const ang = Math.atan2(c.aim[1] - c.pos[1], c.aim[0] - c.pos[0]), half = Math.atan(18 / c.lens), R = 6 * MV.k * DPR;
   mx.fillStyle = 'rgba(39,211,230,.07)'; mx.strokeStyle = 'rgba(39,211,230,.55)'; mx.beginPath(); mx.moveTo(cx, cy);
   mx.lineTo(cx + Math.cos(ang + half) * R, cy - Math.sin(ang + half) * R); mx.lineTo(cx + Math.cos(ang - half) * R, cy - Math.sin(ang - half) * R); mx.closePath(); mx.fill(); mx.stroke();
   mx.setLineDash([4, 4]); mx.beginPath(); mx.moveTo(cx, cy); mx.lineTo(ax, ay); mx.stroke(); mx.setLineDash([]);
-  const camSel = sel && sel.kind === 'cam';
+  if (sel && sel.kind === 'cam' && st.sh.s.tr.pos.length > 1) {        // путь камеры
+    mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath();
+    st.sh.s.tr.pos.forEach((k, i) => { const [kx, ky] = w2s(k.v[0], k.v[1]); i ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky); }); mx.stroke();
+  }
   mx.fillStyle = '#27d3e6'; mx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
-  mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = camSel ? '#fff' : '#27d3e6'; mx.fill();
-  // герои
+  mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; mx.fill();
   mx.font = `${11 * DPR}px sans-serif`; mx.textAlign = 'center';
   for (const h of SC.heroes) {
-    const s = heroAt(h, T); if (!s) continue;
+    const s = heroState(h, T); if (!s) continue;
     const [px, py] = w2s(s.x, s.y), r = (h.kid ? 0.17 : 0.23) * MV.k * DPR, a = s.r * Math.PI / 180;
     const isSel = sel && sel.kind === 'hero' && sel.id === h.id;
-    if (isSel) {        // путь по ключам
-      mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath(); let first = true;
-      for (const k of h.keys) { if (k.off) { first = true; continue; } const [kx, ky] = w2s(k.x, k.y); first ? mx.moveTo(kx, ky) : mx.lineTo(kx, ky); first = false; }
+    if (isSel) {
+      mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath(); let pen = false;
+      h.tr.pos.forEach(k => { const [kx, ky] = w2s(k.v[0], k.v[1]); pen ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky); pen = k.e !== 'hold'; });
       mx.stroke();
-      for (const k of h.keys) { if (k.off) continue; const [kx, ky] = w2s(k.x, k.y); mx.fillStyle = '#ffd23c'; mx.fillRect(kx - 3 * DPR, ky - 3 * DPR, 6 * DPR, 6 * DPR); }
+      for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); mx.fillStyle = '#ffd23c'; mx.fillRect(kx - 3 * DPR, ky - 3 * DPR, 6 * DPR, 6 * DPR); }
     }
     mx.beginPath(); mx.arc(px, py, r, 0, 7); mx.fillStyle = css(h.color); mx.fill();
     mx.lineWidth = (isSel ? 3 : 1) * DPR; mx.strokeStyle = isSel ? '#fff' : '#0008'; mx.stroke(); mx.lineWidth = 1;
     mx.strokeStyle = '#fff'; mx.beginPath(); mx.moveTo(px, py); mx.lineTo(px + Math.cos(a) * r * 1.5, py - Math.sin(a) * r * 1.5); mx.stroke();
-    mx.fillStyle = '#cfd5da'; mx.fillText(h.id + (s.m === 'sit' ? ' ·сидит' : ''), px, py - r - 4 * DPR);
+    mx.fillStyle = '#cfd5da'; mx.fillText(h.id + (s.m === 'sit' ? ' · сидит' : ''), px, py - r - 4 * DPR);
   }
 }
 function hit(px, py) {
-  const [wx, wy] = s2w(px, py), tol = 12 / MV.k;
-  const sh = shotAt(T), c = camAt(sh.s, sh.u);
+  const [wx, wy] = s2w(px, py), tol = 12 / MV.k, sh = shotAt(T), c = camState(sh.s, sh.ts);
   if (Math.hypot(wx - c.aim[0], wy - c.aim[1]) < tol) return { kind: 'cam', part: 'aim' };
   if (Math.hypot(wx - c.pos[0], wy - c.pos[1]) < tol * 1.2) return { kind: 'cam', part: 'pos' };
-  for (const h of SC.heroes) { const s = heroAt(h, T); if (s && Math.hypot(wx - s.x, wy - s.y) < 0.28) return { kind: 'hero', id: h.id }; }
-  for (const p of SC.props) { const q = posAt(p.keys, T); if (q && Math.abs(wx - q[0]) < Math.max(0.1, p.size[0] / 2) && Math.abs(wy - q[1]) < Math.max(0.1, p.size[1] / 2)) return { kind: 'prop', id: p.id }; }
+  for (const h of SC.heroes) { const s = heroState(h, T); if (s && Math.hypot(wx - s.x, wy - s.y) < 0.28) return { kind: 'hero', id: h.id }; }
+  for (const p of SC.props) { const q = propState(p, T); if (q && Math.abs(wx - q[0]) < Math.max(0.1, p.size[0] / 2) && Math.abs(wy - q[1]) < Math.max(0.1, p.size[1] / 2)) return { kind: 'prop', id: p.id }; }
   return null;
 }
 
 // ---------- правки ----------
 function push() { undo.push(JSON.stringify(SC)); if (undo.length > 60) undo.shift(); }
-function saveLocal() { try { localStorage.setItem('valpod_animatik', JSON.stringify(SC)); } catch (e) { } }
-function changed(struct) { if (struct) rebuild(); saveLocal(); drawInsp(); frame(); }
-const R3 = v => Math.round(v * 1000) / 1000;
-function keyAt(keys, t, make) {      // ключ в текущем кадре: найти или создать
-  let k = keys.find(k => Math.abs(k.t - t) < 0.5 / FPS);
-  if (!k && make) { k = make(); k.t = R3(t); keys.push(k); keys.sort((a, b) => a.t - b.t); }
-  return k;
+function saveLocal() { try { localStorage.setItem('valpod_animatik', JSON.stringify(SC)); } catch (e) { } fileDirty(); }
+// Сцена может быть связана с файлом на диске: правки сразу пишутся в него, а если файл изменили снаружи
+// (например, Claude поправил JSON), сцена перечитывается сама.
+let FH = null, fhMod = 0, fhTimer = 0, fhBusy = false;
+function fileDirty() { if (!FH) return; clearTimeout(fhTimer); fhTimer = setTimeout(fileWrite, 700); }
+async function fileWrite() {
+  if (!FH || fhBusy) return; fhBusy = true;
+  try { const w = await FH.createWritable(); await w.write(JSON.stringify(SC)); await w.close(); fhMod = (await FH.getFile()).lastModified; fileLabel(''); }
+  catch (e) { fileLabel(' — не удалось записать'); }
+  fhBusy = false;
 }
-const hero = id => SC.heroes.find(h => h.id === id), prop = id => SC.props.find(p => p.id === id);
-function heroKey(h) {
-  return keyAt(h.keys, T, () => { const s = heroAt(h, T); return s ? { x: R3(s.x), y: R3(s.y), r: Math.round(s.r), m: s.m } : { x: 0, y: 0, r: 0, m: 'stand' }; });
+function fileLabel(x) { $('fname').textContent = FH ? '⛓ ' + FH.name + x : ''; }
+setInterval(async () => {
+  if (!FH || fhBusy || drag || modal || playing) return;
+  try {
+    const f = await FH.getFile(); if (f.lastModified <= fhMod) return;
+    const sc = JSON.parse(await f.text()); if (!sc.shots || !sc.shots.length) return;
+    fhMod = f.lastModified; const t = T, keep = sel; push(); SC = migrate(sc); selKey = null; rebuild();
+    sel = keep && (keep.kind === 'cam' || (keep.kind === 'hero' ? hero(keep.id) : prop(keep.id))) ? keep : null;
+    T = Math.min(t, total() - 1 / FPS); lastShot = -1; try { localStorage.setItem('valpod_animatik', JSON.stringify(SC)); } catch (e) { }
+    drawList(); drawInsp(); frame(); toast('Сцена обновлена из файла');
+  } catch (e) { }
+}, 1500);
+function toast(t) { if (modal) return; const m = $('modal'); m.textContent = t; m.style.display = 'block'; setTimeout(() => { if (!modal) m.style.display = 'none'; }, 2200); }
+function changed(struct) { if (struct) rebuild(); saveLocal(); drawInsp(); frame(); }
+const sortT = keys => keys.sort((a, b) => a.t - b.t);
+const findKey = (keys, t) => keys.find(k => Math.abs(k.t - t) < 0.5 / FPS);
+// Правило как в After Effects: у параметра без анимации (0–1 ключ) правится само значение,
+// у анимированного — ставится или меняется ключ в текущем кадре. force — поставить ключ в любом случае.
+function setVal(keys, t, v, force) {
+  let k = findKey(keys, t);
+  if (!k && keys.length <= 1 && !force) k = keys[0];
+  if (!k) { k = { t: R3(snap(t)), v }; keys.push(k); sortT(keys); }
+  k.v = v; return k;
 }
 function walk(h, wx, wy) {
-  push(); const s = heroAt(h, T);
-  if (!s) { h.keys.push({ t: R3(T), x: R3(wx), y: R3(wy), r: 0, m: 'stand' }); h.keys.sort((a, b) => a.t - b.t); return changed(); }
-  const k0 = heroKey(h), d = Math.hypot(wx - s.x, wy - s.y), t1 = R3(T + Math.max(0.4, d / WALK));
-  const r = Math.round(Math.atan2(wy - s.y, wx - s.x) * 180 / Math.PI);
-  k0.m = 'stand';
-  h.keys = h.keys.filter(k => k === k0 || k.t <= T || k.t > t1 + 1e-6);     // новый путь заменяет ключи на отрезке
-  h.keys.push({ t: t1, x: R3(wx), y: R3(wy), r, m: 'stand' }); h.keys.sort((a, b) => a.t - b.t);
+  push();
+  const st = heroState(h, T);
+  if (!st) { setVal(h.tr.pose, T, 'stand', true); setVal(h.tr.pos, T, [R3(wx), R3(wy)], true); return changed(); }
+  if (st.m !== 'stand') setVal(h.tr.pose, T, 'stand', true);
+  const d = Math.hypot(wx - st.x, wy - st.y), t1 = R3(snap(T + Math.max(0.4, d / WALK)));
+  const k0 = setVal(h.tr.pos, T, [R3(st.x), R3(st.y)], true); delete k0.e;
+  h.tr.pos = h.tr.pos.filter(k => k === k0 || k.t < T || k.t > t1 + 1e-6);       // новый путь заменяет ключи на отрезке
+  h.tr.pos.push({ t: t1, v: [R3(wx), R3(wy)] }); sortT(h.tr.pos);
   T = Math.min(t1, total() - 1 / FPS); changed();
-}
-function camKey() {                  // ключ камеры текущего шота под курсором времени
-  const sh = shotAt(T), s = sh.s;
-  if (s.cam.length === 1) return s.cam[0];
-  return keyAt(s.cam, sh.u, () => camAt(s, sh.u)) ;
-}
-function selKeys() {
-  if (!sel) return null;
-  if (sel.kind === 'hero') return { keys: hero(sel.id).keys, abs: true };
-  if (sel.kind === 'prop') return { keys: prop(sel.id).keys, abs: true };
-  const sh = shotAt(T); return { keys: sh.s.cam, abs: false, sh };
 }
 function ripple(t0, dt) {            // сдвинуть всё, что позже t0
   const mv = ks => { for (const k of ks || []) if (k.t >= t0 - 1e-6) k.t = R3(k.t + dt); };
-  for (const h of SC.heroes) { mv(h.keys); mv(h.head); }
-  for (const p of SC.props) mv(p.keys);
+  for (const o of [...SC.heroes, ...SC.props]) for (const n in o.tr) mv(o.tr[n]);
   for (const s of SC.statics) { mv(s.keys); mv(s.ckeys); }
+}
+function sumTimes(tr) { const s = new Set(); for (const n in tr) for (const k of tr[n]) s.add(R3(k.t)); return [...s].sort((a, b) => a - b); }
+function curKey() {                  // выбранный ключ дорожки
+  const o = selObj(); if (!o || !selKey || selKey.tr === undefined) return null;
+  const k = o.tr[selKey.tr] && o.tr[selKey.tr][selKey.i]; return k ? { o, k, keys: o.tr[selKey.tr], def: TRACKS[o.kind].find(d => d[0] === selKey.tr) } : null;
 }
 
 // ---------- список и инспектор ----------
@@ -243,38 +234,57 @@ function drawList() {
   const add = (kind, id, label, color) => {
     const li = document.createElement('li'); li.innerHTML = `<i style="background:${color}"></i>${label}`;
     if (sel && sel.kind === kind && sel.id === id) li.className = 'sel';
-    li.onclick = () => { sel = { kind, id }; selKey = -1; drawList(); drawInsp(); frame(); }; ul.appendChild(li);
+    li.onclick = () => { sel = { kind, id }; selKey = null; drawList(); drawInsp(); frame(); }; ul.appendChild(li);
   };
   add('cam', undefined, 'Камера шота', '#27d3e6');
   for (const h of SC.heroes) add('hero', h.id, h.id, css(h.color));
   for (const p of SC.props) add('prop', p.id, p.id, css(p.color));
 }
+const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 function drawInsp() {
   const el = $('insp'), sh = shotAt(T), s = sh.s; let html = '';
-  html += `<h3>Шот ${s.id}</h3>
-    <div class="row"><label>Номер</label><input type="text" id="iId" value="${s.id}" style="width:70px"><label style="min-width:0">сек</label><input type="number" id="iDur" step="0.1" min="0.5" value="${s.dur}"></div>
-    <div class="row"><label>План</label><input type="text" id="iPlan" value="${(s.plan || '').replace(/"/g, '&quot;')}"></div>
-    <div class="row"><textarea id="iAct" rows="3" style="width:100%;background:#232930;color:inherit;border:1px solid var(--line);border-radius:6px;font:inherit">${s.act || ''}</textarea></div>
+  const kb = (n, keys, t) => `<button class="kbtn ${findKey(keys, t) ? 'on' : ''}" data-key="${n}" title="Ключ в текущем кадре">◆</button>`;
+  html += `<h3>Шот ${esc(s.id)}</h3>
+    <div class="row"><label>Номер</label><input type="text" id="iId" value="${esc(s.id)}" style="width:70px"><label style="min-width:0">сек</label><input type="number" id="iDur" step="0.1" min="0.5" value="${s.dur}"></div>
+    <div class="row"><label>План</label><input type="text" id="iPlan" value="${esc(s.plan)}"></div>
+    <div class="row"><textarea id="iAct" rows="3">${esc(s.act)}</textarea></div>
     <div class="row"><button id="iDelShot">Удалить шот</button></div>`;
   if (sel && sel.kind === 'cam') {
-    const c = camAt(s, sh.u);
+    const c = camState(s, sh.ts);
     html += `<h3>Камера</h3>
-      <div class="row"><label>Высота</label><input type="number" id="cZ" step="0.05" value="${R3(c.pos[2])}"><label style="min-width:0">прицел</label><input type="number" id="cAZ" step="0.05" value="${R3(c.aim[2])}"></div>
-      <div class="row"><label>Объектив</label><input type="number" id="cL" step="1" value="${Math.round(c.lens)}"></div>
+      <div class="row"><label>Высота</label><input type="number" id="cZ" step="0.05" value="${R3(c.pos[2])}">${kb('pos', s.tr.pos, sh.ts)}</div>
+      <div class="row"><label>Прицел, высота</label><input type="number" id="cAZ" step="0.05" value="${R3(c.aim[2])}">${kb('aim', s.tr.aim, sh.ts)}</div>
+      <div class="row"><label>Объектив</label><input type="number" id="cL" step="1" value="${Math.round(c.lens)}">${kb('lens', s.tr.lens, sh.ts)}</div>
       <div class="row"><label>Крупность</label>${SIZES.map(([n], i) => `<button data-size="${i}">${n}</button>`).join('')}</div>
-      <div class="row"><label>Движение</label>${['Статика', 'Наезд', 'Отъезд', 'Проезд ←', 'Проезд →', 'Кран ↑', 'Кран ↓', 'Облёт ←', 'Облёт →'].map((n, i) => `<button data-move="${i}">${n}</button>`).join('')}</div>
-      <div class="row"><button id="cKey">Ключ камеры здесь</button></div>`;
+      <div class="row"><label>Движение</label>${['Статика', 'Наезд', 'Отъезд', 'Проезд ←', 'Проезд →', 'Кран ↑', 'Кран ↓', 'Облёт ←', 'Облёт →'].map((n, i) => `<button data-move="${i}">${n}</button>`).join('')}</div>`;
   } else if (sel && sel.kind === 'hero') {
-    const h = hero(sel.id), st = heroAt(h, T);
-    html += `<h3>${h.id}</h3>
+    const h = hero(sel.id), st = heroState(h, T);
+    html += `<h3>${esc(h.id)}</h3>
       <div class="row"><button data-mode="stand" class="${st && st.m === 'stand' ? 'on' : ''}">Стоит</button><button data-mode="sit" class="${st && st.m === 'sit' ? 'on' : ''}">Сидит</button><button data-mode="off" class="${!st ? 'on' : ''}">Нет в кадре</button></div>
-      <div class="row"><label>Поворот</label><input type="number" id="hR" step="5" value="${st ? Math.round(st.r) : 0}"><label style="min-width:0">голова</label><input type="number" id="hH" step="5" value="${Math.round(headAt(h, T))}"></div>
+      <div class="row"><label>Позиция</label>${kb('pos', h.tr.pos, T)}<span class="dim">двигай на карте</span></div>
+      <div class="row"><label>Поворот</label><input type="number" id="hR" step="5" value="${st ? Math.round(st.r) : 0}">${kb('rot', h.tr.rot, T)}${h.tr.rot.length ? '' : '<span class="dim">авто по ходу</span>'}</div>
+      <div class="row"><label>Голова</label><input type="number" id="hH" step="5" value="${st ? Math.round(st.head) : 0}">${kb('head', h.tr.head, T)}</div>
       <div class="row"><label>Цвет</label><input type="color" id="hC" value="#${h.color.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}"><label style="min-width:0"><input type="checkbox" id="hKid" ${h.kid ? 'checked' : ''}> ребёнок</label></div>
       <div class="row"><button id="hDel">Удалить персонажа</button></div>`;
   } else if (sel && sel.kind === 'prop') {
-    const p = prop(sel.id), q = posAt(p.keys, T);
-    html += `<h3>${p.id}</h3><div class="row"><label>Высота</label><input type="number" id="pZ" step="0.05" value="${q ? R3(q[2]) : 0.8}"><button id="pOff">Убрать из кадра</button></div><div class="row"><button id="pDel">Удалить предмет</button></div>`;
+    const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [0, 0, 0.8]), on = step(p.tr.vis, T, 1), r = propRot(p, T);
+    const nums = (pre, arr, st) => ['X', 'Y', 'Z'].map((a, i) => `<input type="number" class="n3" data-${pre}="${i}" step="${st}" value="${R3(arr[i])}" title="${a}">`).join('');
+    html += `<h3>${esc(p.id)}</h3>
+      <div class="row"><button data-vis="1" class="${on ? 'on' : ''}">В кадре</button><button data-vis="0" class="${on ? '' : 'on'}">Убран</button></div>
+      <div class="row"><label>Позиция</label>${nums('pp', q, 0.05)}${kb('pos', p.tr.pos, T)}</div>
+      <div class="row"><label>Поворот</label>${nums('pr', r, 5)}${kb('rot', p.tr.rot || [], T)}</div>
+      <div class="row"><label>Размер</label>${nums('ps', p.size, 0.05)}</div>
+      <div class="row"><label>Форма</label>${[['box', 'Брусок'], ['cyl', 'Цилиндр'], ['sph', 'Шар']].map(([v, n]) => `<button data-shape="${v}" class="${(p.shape || 'box') === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="row"><label>Цвет</label><input type="color" id="pC" value="#${p.color.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}"></div>
+      <div class="row"><button id="pDel">Удалить предмет</button></div>
+      <div class="dim">G — двигать, R — вращать, S — размер; затем X, Y или Z — по одной оси.</div>`;
   }
+  const ck = curKey();
+  if (ck && ck.def[2] !== 'step') {
+    const last = ck.keys.indexOf(ck.k) === ck.keys.length - 1;
+    html += `<h3>Кривая ключа · ${ck.def[1]}</h3>` + (last ? '<div class="dim">Это последний ключ параметра — после него движения нет.</div>'
+      : `<canvas id="curve" width="230" height="170"></canvas><div class="row" id="presets">${PRESETS.map(([n], i) => `<button data-preset="${i}" title="${n}"><canvas width="34" height="24" data-thumb="${i}"></canvas></button>`).join('')}</div><div class="dim" id="curveName"></div>`);
+  } else if (ck) html += `<h3>Ключ · ${ck.def[1]}</h3><div class="dim">У этого параметра значение меняется скачком.</div>`;
   el.innerHTML = html;
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
   on('iId', 'change', e => { push(); s.id = e.target.value; changed(); });
@@ -282,87 +292,136 @@ function drawInsp() {
   on('iAct', 'change', e => { push(); s.act = e.target.value; changed(); });
   on('iDur', 'change', e => { const d = Math.max(0.5, +e.target.value); push(); ripple(sh.start + s.dur, d - s.dur); s.dur = R3(d); changed(); });
   on('iDelShot', 'click', () => { if (SC.shots.length < 2) return; push(); ripple(sh.start + s.dur, -s.dur); SC.shots.splice(sh.i, 1); T = Math.min(T, total() - 1 / FPS); changed(); });
-  const camEdit = fn => { push(); const k = camKey(); fn(k); changed(); };
-  on('cZ', 'change', e => camEdit(k => k.pos[2] = +e.target.value));
-  on('cAZ', 'change', e => camEdit(k => k.aim[2] = +e.target.value));
-  on('cL', 'change', e => camEdit(k => k.lens = Math.max(8, +e.target.value)));
-  on('cKey', 'click', () => { push(); const k = keyAt(s.cam, sh.u, () => camAt(s, sh.u)); selKey = s.cam.indexOf(k); changed(); });
-  el.querySelectorAll('[data-size]').forEach(b => b.onclick = () => camEdit(k => { const d = Math.hypot(k.aim[0] - k.pos[0], k.aim[1] - k.pos[1], k.aim[2] - k.pos[2]); k.lens = Math.round(36 * d / SIZES[+b.dataset.size][1]); s.plan = SIZES[+b.dataset.size][0]; }));
-  el.querySelectorAll('[data-move]').forEach(b => b.onclick = () => { push(); camMove(s, +b.dataset.move); changed(); });
+  const camSet = (n, fn) => { push(); const cur = val(s.tr[n], sh.ts, n === 'lens' ? 'num' : 'vec'); setVal(s.tr[n], sh.ts, fn(Array.isArray(cur) ? cur.slice() : cur)); changed(); };
+  on('cZ', 'change', e => camSet('pos', v => (v[2] = +e.target.value, v)));
+  on('cAZ', 'change', e => camSet('aim', v => (v[2] = +e.target.value, v)));
+  on('cL', 'change', e => camSet('lens', () => Math.max(8, +e.target.value)));
+  el.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { const c = camState(s, sh.ts), d = Math.hypot(...c.aim.map((x, i) => x - c.pos[i])); s.plan = SIZES[+b.dataset.size][0]; camSet('lens', () => Math.round(36 * d / SIZES[+b.dataset.size][1])); });
+  el.querySelectorAll('[data-move]').forEach(b => b.onclick = () => { push(); camMove(s, +b.dataset.move); selKey = null; changed(); });
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     push(); const h = hero(sel.id), m = b.dataset.mode;
-    if (m === 'off') { const k = keyAt(h.keys, T, () => ({})); for (const f of ['x', 'y', 'r', 'm']) delete k[f]; k.off = 1; }
-    else { const k = heroKey(h); if (k.off) { delete k.off; Object.assign(k, { x: MV.cx, y: MV.cy, r: 0 }); } k.m = m; }
+    if (m !== 'off' && !h.tr.pos.length) setVal(h.tr.pos, T, [R3(MV.cx), R3(MV.cy)], true);
+    setVal(h.tr.pose, T, m, true); changed();
+  });
+  el.querySelectorAll('[data-vis]').forEach(b => b.onclick = () => { push(); setVal(prop(sel.id).tr.vis, T, +b.dataset.vis, true); changed(); });
+  el.querySelectorAll('[data-key]').forEach(b => b.onclick = () => {       // ◆ поставить или убрать ключ в текущем кадре
+    push(); const o = selObj(), n = b.dataset.key, keys = o.tr[n], t = T - o.off, ex = findKey(keys, t), def = TRACKS[o.kind].find(d => d[0] === n);
+    if (ex) { if (keys.length > 1 || (o.kind === 'hero' && n !== 'pos')) { keys.splice(keys.indexOf(ex), 1); selKey = null; } }
+    else { const v = n === 'rot' ? heroState(o.o, T).r : val(keys, t, def[2], n === 'head' ? 0 : undefined); setVal(keys, t, Array.isArray(v) ? v.map(R3) : Math.round(v), true); selKey = { tr: n, i: keys.indexOf(findKey(keys, t)) }; }
     changed();
   });
-  on('hR', 'change', e => { push(); heroKey(hero(sel.id)).r = +e.target.value; changed(); });
-  on('hH', 'change', e => { push(); const h = hero(sel.id); h.head = h.head || []; keyAt(h.head, T, () => ({ a: 0 })).a = +e.target.value; changed(); });
+  on('hR', 'change', e => { push(); setVal(hero(sel.id).tr.rot, T, +e.target.value, true); changed(); });
+  on('hH', 'change', e => { push(); setVal(hero(sel.id).tr.head, T, +e.target.value, true); changed(); });
   on('hC', 'change', e => { push(); const v = e.target.value; hero(sel.id).color = [1, 3, 5].map(i => R3(parseInt(v.substr(i, 2), 16) / 255)); changed(true); });
   on('hKid', 'change', e => { push(); hero(sel.id).kid = e.target.checked; changed(true); });
-  on('hDel', 'click', () => { push(); SC.heroes = SC.heroes.filter(h => h.id !== sel.id); sel = null; changed(true); });
-  on('pZ', 'change', e => { push(); const p = prop(sel.id), q = posAt(p.keys, T) || [MV.cx, MV.cy, 0.8]; const k = keyAt(p.keys, T, () => ({ p: q.slice() })); delete k.off; k.p = [q[0], q[1], +e.target.value]; changed(); });
-  on('pOff', 'click', () => { push(); const k = keyAt(prop(sel.id).keys, T, () => ({})); delete k.p; k.off = 1; changed(); });
-  on('pDel', 'click', () => { push(); SC.props = SC.props.filter(p => p.id !== sel.id); sel = null; changed(true); });
+  on('hDel', 'click', () => { push(); SC.heroes = SC.heroes.filter(h => h.id !== sel.id); sel = null; selKey = null; changed(true); });
+  el.querySelectorAll('[data-pp]').forEach(b => b.onchange = () => { push(); const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [MV.cx, MV.cy, 0.8]).slice(); q[+b.dataset.pp] = +b.value; setVal(p.tr.pos, T, q); changed(); });
+  el.querySelectorAll('[data-pr]').forEach(b => b.onchange = () => { push(); const p = prop(sel.id); p.tr.rot = p.tr.rot || []; const q = propRot(p, T).slice(); q[+b.dataset.pr] = +b.value; setVal(p.tr.rot, T, q, !p.tr.rot.length); changed(); });
+  el.querySelectorAll('[data-ps]').forEach(b => b.onchange = () => { push(); prop(sel.id).size[+b.dataset.ps] = Math.max(0.005, +b.value); changed(true); });
+  el.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => { push(); prop(sel.id).shape = b.dataset.shape; changed(true); });
+  on('pC', 'change', e => { push(); const v = e.target.value; prop(sel.id).color = [1, 3, 5].map(i => R3(parseInt(v.substr(i, 2), 16) / 255)); changed(true); });
+  on('pDel', 'click', () => { push(); SC.props = SC.props.filter(p => p.id !== sel.id); sel = null; selKey = null; changed(true); });
+  if ($('curve')) curveUI(ck);
 }
 function camMove(s, type) {          // типовые движения: два ключа от текущей рамки
-  const a = camAt(s, 0), b = { pos: a.pos.slice(), aim: a.aim.slice(), lens: a.lens };
-  const dir = [a.aim[0] - a.pos[0], a.aim[1] - a.pos[1], a.aim[2] - a.pos[2]];
-  const hl = Math.hypot(dir[0], dir[1]) || 1, right = [dir[1] / hl, -dir[0] / hl];
-  const shift = (o, k) => { o.pos[0] += right[0] * k; o.pos[1] += right[1] * k; o.aim[0] += right[0] * k; o.aim[1] += right[1] * k; };
+  const a = camState(s, 0), b = { pos: a.pos.slice(), aim: a.aim.slice() };
+  const dir = a.aim.map((x, i) => x - a.pos[i]), hl = Math.hypot(dir[0], dir[1]) || 1, right = [dir[1] / hl, -dir[0] / hl];
+  const shift = k => { for (const o of [b.pos, b.aim]) { o[0] += right[0] * k; o[1] += right[1] * k; } };
   const orbit = deg => { const r = deg * Math.PI / 180, vx = a.pos[0] - a.aim[0], vy = a.pos[1] - a.aim[1]; b.pos[0] = a.aim[0] + vx * Math.cos(r) - vy * Math.sin(r); b.pos[1] = a.aim[1] + vx * Math.sin(r) + vy * Math.cos(r); };
-  if (type === 1) for (let i = 0; i < 3; i++) b.pos[i] = a.pos[i] + dir[i] * 0.3;
-  if (type === 2) for (let i = 0; i < 3; i++) b.pos[i] = a.pos[i] - dir[i] * 0.35;
-  if (type === 3) shift(b, -0.5); if (type === 4) shift(b, 0.5);
+  if (type === 1) b.pos = a.pos.map((x, i) => x + dir[i] * 0.3);
+  if (type === 2) b.pos = a.pos.map((x, i) => x - dir[i] * 0.35);
+  if (type === 3) shift(-0.5); if (type === 4) shift(0.5);
   if (type === 5) b.pos[2] += 0.6; if (type === 6) b.pos[2] = Math.max(0.15, b.pos[2] - 0.6);
   if (type === 7) orbit(35); if (type === 8) orbit(-35);
-  const rr = o => ({ t: 0, pos: o.pos.map(R3), aim: o.aim.map(R3), lens: Math.round(o.lens) });
-  s.cam = type === 0 ? [rr(a)] : [rr(a), Object.assign(rr(b), { t: 1 })];
+  const two = (x, y) => type === 0 || x.every((q, i) => Math.abs(q - y[i]) < 1e-4) ? [{ t: 0, v: x.map(R3) }] : [{ t: 0, v: x.map(R3) }, { t: s.dur, v: y.map(R3) }];
+  s.tr.pos = two(a.pos, b.pos); s.tr.aim = two(a.aim, b.aim); s.tr.lens = [{ t: 0, v: Math.round(a.lens) }];
+}
+
+// ---------- редактор кривой ключа ----------
+function drawCurve(cv, e, pad, handles) {
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, w = W - pad * 2, h = H - pad * 2;
+  const X = u => pad + u * w, Y = v => H - pad - v * h * 0.62 - h * 0.19;       // запас сверху и снизу под перелёт
+  x.clearRect(0, 0, W, H); x.fillStyle = '#14181b'; x.fillRect(0, 0, W, H);
+  if (handles) { x.strokeStyle = '#2a3036'; x.strokeRect(X(0), Y(1), w, Y(0) - Y(1)); }
+  x.strokeStyle = '#ffd23c'; x.lineWidth = handles ? 2 : 1.5; x.beginPath();
+  if (e === 'hold') { x.moveTo(X(0), Y(0)); x.lineTo(X(1), Y(0)); x.lineTo(X(1), Y(1)); }
+  else for (let i = 0; i <= 40; i++) { const u = i / 40, v = bez(e, u); i ? x.lineTo(X(u), Y(v)) : x.moveTo(X(u), Y(v)); }
+  x.stroke(); x.lineWidth = 1;
+  if (handles && e !== 'hold') {
+    x.strokeStyle = '#27d3e6'; x.fillStyle = '#27d3e6';
+    for (const [px, py, qx, qy] of [[0, 0, e[0], e[1]], [1, 1, e[2], e[3]]]) { x.beginPath(); x.moveTo(X(px), Y(py)); x.lineTo(X(qx), Y(qy)); x.stroke(); x.beginPath(); x.arc(X(qx), Y(qy), 6, 0, 7); x.fill(); }
+  }
+  return { w, h, pad };
+}
+function curveUI(ck) {
+  const cv = $('curve'), get = () => ck.k.e === undefined ? SMOOTH : ck.k.e;
+  const name = () => { const e = get(), p = PRESETS.find(([, q]) => JSON.stringify(q) === JSON.stringify(e)); $('curveName').textContent = p ? p[0] : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', '); };
+  let g = drawCurve(cv, get(), 16, true); name();
+  document.querySelectorAll('[data-thumb]').forEach(c => drawCurve(c, PRESETS[+c.dataset.thumb][1], 3, false));
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { push(); const e = PRESETS[+b.dataset.preset][1]; if (e === SMOOTH) delete ck.k.e; else ck.k.e = Array.isArray(e) ? e.slice() : e; saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); });
+  cv.onmousedown = ev => {
+    let e = get(); if (e === 'hold') return; e = e.slice();
+    const r = cv.getBoundingClientRect(), pt = m => [(m.clientX - r.left - g.pad) / g.w, (r.bottom - m.clientY - g.pad - g.h * 0.19) / (g.h * 0.62)];
+    const [ux, uy] = pt(ev), d = i => Math.hypot((e[i] - ux) * g.w, (e[i + 1] - uy) * g.h * 0.62), i = d(0) < d(2) ? 0 : 2;
+    if (d(i) > 16) return; push();
+    const mv = m => { const [x, y] = pt(m); e[i] = R3(clamp(x, 0, 1)); e[i + 1] = R3(clamp(y, -0.5, 1.5)); ck.k.e = e; g = drawCurve(cv, e, 16, true); name(); frame(); };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); saveLocal(); };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  };
 }
 
 // ---------- таймлайн ----------
 const tl = $('tl'), tx = tl.getContext('2d');
-let TV = { pps: 12, off: 0 };
-const t2x = t => (t - TV.off) * TV.pps * DPR, x2t = px => px * DPR / (TV.pps * DPR) + TV.off;
+let TV = { pps: 12, off: 0 }, ROWS = [];
+const LBL = 96;                       // ширина колонки с названиями строк
+const t2x = t => LBL + (t - TV.off) * TV.pps, x2t = px => (px - LBL) / TV.pps + TV.off;
 function drawTL() {
-  const W = tl.width, H = tl.height; tx.fillStyle = '#14181b'; tx.fillRect(0, 0, W, H);
-  tx.font = `${11 * DPR}px sans-serif`; tx.textBaseline = 'middle';
-  const rowS = 22 * DPR, yS = 20 * DPR, yK = yS + rowS + 14 * DPR;
-  // линейка
-  tx.fillStyle = '#6f7a84'; tx.textAlign = 'left';
-  const step = TV.pps > 40 ? 1 : TV.pps > 12 ? 5 : 10;
-  for (let s = 0; s <= total(); s += step) { const x = t2x(s); tx.fillRect(x, 0, 1, 6 * DPR); tx.fillText(s + 'с', x + 3 * DPR, 9 * DPR); }
-  // шоты
+  const W = tl.width / DPR, H = tl.height / DPR; tx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  tx.fillStyle = '#14181b'; tx.fillRect(0, 0, W, H); tx.font = '11px sans-serif'; tx.textBaseline = 'middle'; tx.textAlign = 'left';
+  const yS = 18, hS = 22;
+  tx.fillStyle = '#6f7a84';
+  const stepS = TV.pps > 40 ? 1 : TV.pps > 12 ? 5 : 10;
+  for (let s = 0; s <= total(); s += stepS) { const x = t2x(s); if (x < LBL) continue; tx.fillRect(x, 0, 1, 6); tx.fillText(s + 'с', x + 3, 9); }
   let a = 0; const cur = shotAt(T).i;
   SC.shots.forEach((s, i) => {
-    const x = t2x(a), w = s.dur * TV.pps * DPR;
-    tx.fillStyle = i === cur ? '#1f4c55' : (i % 2 ? '#242b31' : '#2b333a'); tx.fillRect(x, yS, w - 1, rowS);
-    tx.fillStyle = '#dfe5ea'; tx.save(); tx.beginPath(); tx.rect(x, yS, w - 2, rowS); tx.clip(); tx.fillText(`${s.id}  ${s.plan || ''}`, x + 5 * DPR, yS + rowS / 2); tx.restore();
-    if (sel && sel.kind === 'cam' && i === cur) s.cam.forEach((k, j) => diamond(x + k.t * (w - 1), yK, j === selKey));
+    const x = t2x(a), w = s.dur * TV.pps;
+    tx.fillStyle = i === cur ? '#1f4c55' : (i % 2 ? '#242b31' : '#2b333a'); tx.fillRect(x, yS, w - 1, hS);
+    tx.save(); tx.beginPath(); tx.rect(Math.max(x, LBL), yS, w - 2, hS); tx.clip(); tx.fillStyle = '#dfe5ea'; tx.fillText(`${s.id}  ${s.plan || ''}`, x + 5, yS + hS / 2); tx.restore();
     a += s.dur;
   });
-  // ключи выбранного
-  tx.fillStyle = '#8a939c'; tx.fillText(sel ? (sel.kind === 'cam' ? 'Ключи камеры шота' : 'Ключи: ' + sel.id) : 'Выбери персонажа или камеру — здесь появятся ключи', 6 * DPR, yK + 22 * DPR);
-  if (sel && sel.kind !== 'cam') {
-    const ks = selKeys().keys;
-    tx.strokeStyle = '#3a444c'; tx.beginPath(); tx.moveTo(0, yK); tx.lineTo(W, yK); tx.stroke();
-    ks.forEach((k, j) => diamond(t2x(k.t), yK, j === selKey, k.off));
-  }
-  // плейхед
-  const px = t2x(T); tx.fillStyle = '#ff5a4d'; tx.fillRect(px - DPR, 0, 2 * DPR, H);
-  function diamond(x, y, on, off) { const r = 6 * DPR; tx.beginPath(); tx.moveTo(x, y - r); tx.lineTo(x + r, y); tx.lineTo(x, y + r); tx.lineTo(x - r, y); tx.closePath(); tx.fillStyle = off ? '#59626a' : (on ? '#fff' : '#ffd23c'); tx.fill(); }
-  drawTL.yS = yS / DPR; drawTL.rowS = rowS / DPR; drawTL.yK = yK / DPR;
-}
-function tlHit(px, py) {
-  if (Math.abs(py - drawTL.yK) < 10 && sel) {
-    const sk = selKeys();
-    for (let j = 0; j < sk.keys.length; j++) {
-      const kx = sk.abs ? t2x(sk.keys[j].t) / DPR : (t2x(sk.sh.start) / DPR + sk.keys[j].t * sk.sh.s.dur * TV.pps);
-      if (Math.abs(px - kx) < 8) return { key: j };
+  ROWS = []; const o = selObj(); let y = yS + hS + 16;
+  if (o) {
+    const rows = [['sum', o.name, null]].concat(TRACKS[o.kind].filter(d => o.tr[d[0]] && o.tr[d[0]].length));
+    for (const [n, , kind] of rows) {
+      tx.fillStyle = n === 'sum' ? '#1b2126' : '#171b1f'; tx.fillRect(0, y - 10, W, 20);
+      const keys = n === 'sum' ? sumTimes(o.tr).map(t => ({ t })) : o.tr[n];
+      keys.forEach((k, j) => {
+        const x = t2x(k.t + o.off); if (x < LBL - 4) return;
+        const on = selKey && (n === 'sum' ? selKey.sum !== undefined && Math.abs(selKey.sum - k.t) < 1e-4 : selKey.tr === n && selKey.i === j);
+        diamond(x, y, on, n === 'sum', n !== 'sum' && (kind === 'step' || k.e === 'hold'), Array.isArray(k.e));
+      });
+      ROWS.push({ y, n, keys, off: o.off });
+      y += 22;
     }
   }
-  if (py > drawTL.yS && py < drawTL.yS + drawTL.rowS) {
+  tx.fillStyle = '#14181b'; tx.fillRect(0, yS + hS + 2, LBL - 6, H);
+  if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yS + hS + 18); }
+  ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
+  const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
+  function diamond(x, y, on, sum, hold, custom) {
+    const r = sum ? 5 : 6; tx.beginPath();
+    if (hold) tx.rect(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2);
+    else if (custom) tx.arc(x, y, r - 0.5, 0, 7);
+    else { tx.moveTo(x, y - r); tx.lineTo(x + r, y); tx.lineTo(x, y + r); tx.lineTo(x - r, y); tx.closePath(); }
+    tx.fillStyle = on ? '#fff' : (sum ? '#9aa4ad' : '#ffd23c'); tx.fill();
+  }
+  drawTL.yS = yS; drawTL.hS = hS;
+}
+function tlHit(px, py) {
+  for (const r of ROWS) if (Math.abs(py - r.y) < 10) for (let j = 0; j < r.keys.length; j++) if (Math.abs(px - t2x(r.keys[j].t + r.off)) < 8) return { row: r, j };
+  if (py > drawTL.yS && py < drawTL.yS + drawTL.hS) {
     let a = 0;
-    for (let i = 0; i < SC.shots.length; i++) { a += SC.shots[i].dur; if (Math.abs(px - t2x(a) / DPR) < 5) return { edge: i }; }
+    for (let i = 0; i < SC.shots.length; i++) { a += SC.shots[i].dur; if (Math.abs(px - t2x(a)) < 5) return { edge: i }; }
   }
   return null;
 }
@@ -370,17 +429,16 @@ function tlHit(px, py) {
 // ---------- кадр ----------
 function frame() {
   const st = apply(T);
-  if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; drawInsp(); }
+  if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
   renderer.render(scene, cam); drawMap(st); drawTL();
   const s = st.sh.s;
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
-  $('plate').innerHTML = `<b>${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}</b><span>${s.act || ''}</span>`;
+  $('plate').innerHTML = `<b>${esc(s.id)} · ${s.dur.toFixed(1)} с · ${esc(s.plan)}</b><span>${esc(s.act)}</span>`;
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
 }
 function resize() {
   for (const c of [map, tl]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * DPR); c.height = Math.round(r.height * DPR); }
-  const r = $('viewBox').getBoundingClientRect(); renderer.setPixelRatio(DPR); renderer.setSize(r.width, r.height, false);
-  TV.pps = Math.max(TV.pps, 4); frame();
+  const r = $('viewBox').getBoundingClientRect(); renderer.setPixelRatio(DPR); renderer.setSize(r.width, r.height, false); frame();
 }
 let lastTS = 0;
 function tick(ts) {
@@ -388,7 +446,7 @@ function tick(ts) {
   lastTS = ts; requestAnimationFrame(tick);
 }
 
-// ---------- мышь: карта ----------
+// ---------- мышь ----------
 let drag = null;
 const mpos = (e, c) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 map.addEventListener('contextmenu', e => e.preventDefault());
@@ -396,77 +454,146 @@ map.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, map);
   if (e.button !== 0) { drag = { pan: [px, py, MV.cx, MV.cy] }; return; }
   const h = hit(px, py);
-  if (h && h.kind === 'cam') { sel = { kind: 'cam' }; push(); drag = { cam: h.part }; drawList(); drawInsp(); }
-  else if (h) { sel = { kind: h.kind, id: h.id }; selKey = -1; drag = { obj: h, moved: false }; drawList(); drawInsp(); }
+  if (h && h.kind === 'cam') { sel = { kind: 'cam' }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
+  else if (h) { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { obj: h, moved: false }; drawList(); drawInsp(); }
   else if (sel && sel.kind === 'hero') { const [wx, wy] = s2w(px, py); walk(hero(sel.id), wx, wy); }
-  else if (sel && sel.kind === 'prop') { const [wx, wy] = s2w(px, py); push(); const p = prop(sel.id), q = posAt(p.keys, T) || [0, 0, 0.8]; const k = keyAt(p.keys, T, () => ({ p: q.slice() })); delete k.off; k.p = [R3(wx), R3(wy), q[2]]; changed(); }
+  else if (sel && sel.kind === 'prop') { const [wx, wy] = s2w(px, py); push(); const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [0, 0, 0.8]); if (!step(p.tr.vis, T, 1)) setVal(p.tr.vis, T, 1, true); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); changed(); }
   frame();
 });
 window.addEventListener('mousemove', e => {
   if (!drag) return;
+  const once = () => { if (!drag.moved) { push(); drag.moved = true; } };
   if (drag.pan) { const [px, py] = mpos(e, map); MV.cx = drag.pan[2] - (px - drag.pan[0]) / MV.k; MV.cy = drag.pan[3] + (py - drag.pan[1]) / MV.k; return frame(); }
-  if (drag.cam) { const [wx, wy] = s2w(...mpos(e, map)), k = camKey(), part = k[drag.cam]; part[0] = R3(wx); part[1] = R3(wy); return frame(); }
+  if (drag.cam) { once(); const [wx, wy] = s2w(...mpos(e, map)), sh = shotAt(T), cur = val(sh.s.tr[drag.cam], sh.ts, 'vec'); setVal(sh.s.tr[drag.cam], sh.ts, [R3(wx), R3(wy), cur[2]]); return frame(); }
   if (drag.obj) {
-    const [wx, wy] = s2w(...mpos(e, map));
-    if (!drag.moved) { push(); drag.moved = true; }
-    if (drag.obj.kind === 'hero') { const k = heroKey(hero(drag.obj.id)); k.x = R3(wx); k.y = R3(wy); }
-    else { const p = prop(drag.obj.id), q = posAt(p.keys, T); const k = keyAt(p.keys, T, () => ({ p: q.slice() })); k.p = [R3(wx), R3(wy), k.p[2]]; }
+    once(); const [wx, wy] = s2w(...mpos(e, map));
+    if (drag.obj.kind === 'hero') setVal(hero(drag.obj.id).tr.pos, T, [R3(wx), R3(wy)]);
+    else { const p = prop(drag.obj.id), q = val(p.tr.pos, T, 'vec'); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); }
     return frame();
   }
   if (drag.tl) {
-    const [px] = mpos(e, tl), t = clamp(x2t(px), 0, total() - 1 / FPS);
-    if (drag.tl === 'scrub') T = Math.round(t * FPS) / FPS;
-    else if (drag.tl.key !== undefined) {
-      const sk = selKeys(), k = sk.keys[drag.tl.key];
-      if (!drag.moved) { push(); drag.moved = true; }
-      k.t = sk.abs ? R3(Math.round(x2t(px) * FPS) / FPS) : R3(clamp((x2t(px) - sk.sh.start) / sk.sh.s.dur, 0, 1));
-      if (sk.abs) T = clamp(k.t, 0, total() - 1 / FPS);
+    const [px] = mpos(e, tl);
+    if (drag.tl === 'scrub') T = snap(clamp(x2t(px), 0, total() - 1 / FPS));
+    else if (drag.tl.row) {
+      const r = drag.tl.row, o = selObj(), t = Math.max(0, R3(snap(x2t(px) - r.off))); once();
+      if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
+      else drag.tl.key.t = t;
+      T = clamp(t + r.off, 0, total() - 1 / FPS);
     } else if (drag.tl.edge !== undefined) {
-      const i = drag.tl.edge, s = SC.shots[i], st = shotStart(i), d = Math.max(0.5, Math.round((x2t(px) - st) * FPS) / FPS);
-      if (!drag.moved) { push(); drag.moved = true; }
+      const i = drag.tl.edge, s = SC.shots[i], st = shotStart(i), d = Math.max(0.5, snap(x2t(px) - st)); once();
       ripple(st + s.dur, d - s.dur); s.dur = R3(d);
     }
     frame();
   }
 });
 window.addEventListener('mouseup', () => {
-  if (drag && (drag.cam || drag.moved)) { const sk = selKeys(); if (sk) sk.keys.sort((a, b) => a.t - b.t); changed(); }
+  if (drag && drag.moved) {
+    const o = selObj();
+    if (o) { const k = drag.tl && drag.tl.row && drag.tl.row.n !== 'sum' && drag.tl.key; for (const n in o.tr) sortT(o.tr[n]); if (k) selKey = { tr: drag.tl.row.n, i: o.tr[drag.tl.row.n].indexOf(k) }; }
+    changed();
+  }
   drag = null;
 });
 map.addEventListener('wheel', e => { e.preventDefault(); const [px, py] = mpos(e, map), [wx, wy] = s2w(px, py); MV.k = clamp(MV.k * (e.deltaY < 0 ? 1.15 : 0.87), 12, 400); const [nx, ny] = s2w(px, py); MV.cx += wx - nx; MV.cy += wy - ny; frame(); }, { passive: false });
-// ---------- мышь: таймлайн ----------
 tl.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, tl), h = tlHit(px, py);
-  if (h && h.key !== undefined) { selKey = h.key; const sk = selKeys(); if (sk.abs) T = clamp(sk.keys[h.key].t, 0, total() - 1 / FPS); drag = { tl: h, moved: false }; }
-  else if (h) drag = { tl: h, moved: false };
-  else { drag = { tl: 'scrub' }; T = Math.round(clamp(x2t(px), 0, total() - 1 / FPS) * FPS) / FPS; }
+  if (h && h.row) {
+    const k = h.row.keys[h.j];
+    selKey = h.row.n === 'sum' ? { sum: k.t } : { tr: h.row.n, i: h.j };
+    T = clamp(k.t + h.row.off, 0, total() - 1 / FPS); drag = { tl: { row: h.row, key: k, t0: k.t }, moved: false };
+  } else if (h) drag = { tl: h, moved: false };
+  else { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
   drawInsp(); frame();
 });
 tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); tl.style.cursor = h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
-tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl), t = x2t(px); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) TV.off = Math.max(0, TV.off + (e.deltaX || e.deltaY) / TV.pps); else { TV.pps = clamp(TV.pps * (e.deltaY < 0 ? 1.2 : 0.83), 4, 240); TV.off = Math.max(0, t - px / TV.pps); } frame(); }, { passive: false });
+tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl), t = x2t(px); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) TV.off = Math.max(0, TV.off + (e.deltaX || e.deltaY) / TV.pps); else { TV.pps = clamp(TV.pps * (e.deltaY < 0 ? 1.2 : 0.83), 4, 240); TV.off = Math.max(0, t - (px - LBL) / TV.pps); } frame(); }, { passive: false });
 
 // ---------- кнопки ----------
-function setScene(s) { SC = s; SC.heroes = SC.heroes || []; SC.props = SC.props || []; SC.statics = SC.statics || []; T = 0; sel = null; selKey = -1; lastShot = -1; undo = []; rebuild(); fitTL(); drawInsp(); saveLocal(); frame(); }
-function fitTL() { const w = tl.getBoundingClientRect().width || 1200; TV.pps = Math.max(4, (w - 20) / total()); TV.off = 0; }
+function setScene(s) { SC = migrate(s); SC.heroes = SC.heroes || []; SC.props = SC.props || []; SC.statics = SC.statics || []; T = 0; sel = null; selKey = null; lastShot = -1; undo = []; rebuild(); fitTL(); drawInsp(); saveLocal(); frame(); }
+function fitTL() { const w = tl.getBoundingClientRect().width || 1200; TV.pps = Math.max(4, (w - LBL - 20) / total()); TV.off = 0; }
 const uniq = (base, arr) => { let n = base, i = 2; while (arr.some(o => o.id === n)) n = base + ' ' + i++; return n; };
 $('bPlay').onclick = () => { if (!playing && T >= total() - 0.05) T = 0; playing = !playing; $('bPlay').textContent = playing ? '❚❚ Пауза' : '▶ Играть'; };
-$('bHero').onclick = () => { const name = prompt('Имя персонажа', 'ГЕРОЙ'); if (!name) return; push(); const id = uniq(name, SC.heroes); const pal = [[0.85, 0.55, 0.12], [0.15, 0.3, 0.6], [0.35, 0.45, 0.35], [0.85, 0.12, 0.12], [0.5, 0.25, 0.6], [0.95, 0.82, 0.1], [0.9, 0.45, 0.6]]; SC.heroes.push({ id, color: pal[SC.heroes.length % pal.length], kid: false, keys: [{ t: R3(T), x: R3(MV.cx), y: R3(MV.cy), r: 0, m: 'stand' }], head: [] }); sel = { kind: 'hero', id }; changed(true); };
-$('bProp').onclick = () => { const name = prompt('Название предмета', 'ПРЕДМЕТ'); if (!name) return; push(); const id = uniq(name, SC.props); SC.props.push({ id, shape: 'box', size: [0.3, 0.2, 0.12], color: [0.95, 0.93, 0.88], keys: [{ t: R3(T), p: [R3(MV.cx), R3(MV.cy), 0.84] }] }); sel = { kind: 'prop', id }; changed(true); };
-$('bShot').onclick = () => { push(); const sh = shotAt(T), c = camAt(sh.s, sh.u), end = sh.start + sh.s.dur; ripple(end, 3); const n = uniq(String(sh.s.id) + '_1', SC.shots); SC.shots.splice(sh.i + 1, 0, { id: n, dur: 3, plan: sh.s.plan, act: '', cam: [{ t: 0, pos: c.pos.map(R3), aim: c.aim.map(R3), lens: Math.round(c.lens) }] }); T = end; sel = { kind: 'cam' }; fitTL(); drawList(); changed(); };
-function delKey() { const sk = selKeys(); if (!sk || selKey < 0 || !sk.keys[selKey]) return; if (!sk.abs && sk.keys.length < 2) return; push(); sk.keys.splice(selKey, 1); if (!sk.abs && sk.keys.length === 1) sk.keys[0].t = 0; selKey = -1; changed(); }
+$('bHero').onclick = () => { const name = prompt('Имя персонажа', 'ГЕРОЙ'); if (!name) return; push(); const id = uniq(name, SC.heroes); const pal = [[0.85, 0.55, 0.12], [0.15, 0.3, 0.6], [0.35, 0.45, 0.35], [0.85, 0.12, 0.12], [0.5, 0.25, 0.6], [0.95, 0.82, 0.1], [0.9, 0.45, 0.6]]; const pose = T > 0.01 ? [{ t: 0, v: 'off' }, { t: R3(T), v: 'stand' }] : [{ t: 0, v: 'stand' }]; SC.heroes.push({ id, color: pal[SC.heroes.length % pal.length], kid: false, tr: { pos: [{ t: R3(T), v: [R3(MV.cx), R3(MV.cy)] }], rot: [], head: [], pose } }); sel = { kind: 'hero', id }; selKey = null; changed(true); };
+$('bProp').onclick = () => { const name = prompt('Название предмета', 'ПРЕДМЕТ'); if (!name) return; push(); const id = uniq(name, SC.props); SC.props.push({ id, shape: 'box', size: [0.3, 0.2, 0.12], color: [0.95, 0.93, 0.88], tr: { pos: [{ t: R3(T), v: [R3(MV.cx), R3(MV.cy), 0.84] }], rot: [], vis: T > 0.01 ? [{ t: 0, v: 0 }, { t: R3(T), v: 1 }] : [] } }); sel = { kind: 'prop', id }; selKey = null; changed(true); };
+$('bShot').onclick = () => { push(); const sh = shotAt(T), c = camState(sh.s, sh.ts), end = sh.start + sh.s.dur; ripple(end, 3); const n = uniq(String(sh.s.id) + '_1', SC.shots); SC.shots.splice(sh.i + 1, 0, { id: n, dur: 3, plan: sh.s.plan, act: '', tr: { pos: [{ t: 0, v: c.pos.map(R3) }], aim: [{ t: 0, v: c.aim.map(R3) }], lens: [{ t: 0, v: Math.round(c.lens) }] } }); T = end; sel = { kind: 'cam' }; selKey = null; fitTL(); drawList(); changed(); };
+function delKey() {
+  const o = selObj(); if (!o || !selKey) return; push();
+  const drop = (n, k) => { const ks = o.tr[n]; if (ks.length < 2 && (o.kind === 'cam' || n === 'pos')) return; ks.splice(ks.indexOf(k), 1); };
+  if (selKey.sum !== undefined) { for (const n in o.tr) for (const k of o.tr[n].filter(k => Math.abs(k.t - selKey.sum) < 1e-4)) drop(n, k); }
+  else { const k = o.tr[selKey.tr][selKey.i]; if (k) drop(selKey.tr, k); }
+  selKey = null; changed();
+}
 $('bDelKey').onclick = delKey;
-function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = -1; if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
+function delSel() {                  // клавиша B: выбранный ключ, а если ключ не выбран — сам объект
+  if (selKey) return delKey();
+  if (!sel || sel.kind === 'cam') return;
+  push(); if (sel.kind === 'hero') SC.heroes = SC.heroes.filter(h => h.id !== sel.id); else SC.props = SC.props.filter(p => p.id !== sel.id);
+  sel = null; changed(true);
+}
+// ---------- G / R / S как в Blender: затем X, Y, Z — по одной оси; клик или Enter — принять, Esc — отменить ----------
+let modal = null, mouse = [0, 0];
+window.addEventListener('mousemove', e => { mouse = [e.clientX, e.clientY]; if (modal) modalMove(); });
+function modalStart(type) {
+  const o = selObj(); if (!o || playing) return;
+  if (type === 'S' && o.kind !== 'prop') return;
+  push(); const sh = shotAt(T);
+  modal = { type, axis: null, start: mouse.slice(), kind: o.kind,
+    pos: o.kind === 'hero' ? val(o.tr.pos, T, 'vec', [0, 0]).slice() : o.kind === 'prop' ? val(o.tr.pos, T, 'vec', [0, 0, 0.8]).slice() : val(sh.s.tr.pos, sh.ts, 'vec').slice(),
+    aim: o.kind === 'cam' ? val(sh.s.tr.aim, sh.ts, 'vec').slice() : null,
+    rot: o.kind === 'hero' ? heroState(o.o, T) && heroState(o.o, T).r || 0 : o.kind === 'prop' ? propRot(o.o, T).slice() : null,
+    size: o.kind === 'prop' ? o.o.size.slice() : null };
+  modalHint();
+}
+function modalHint() { const n = { G: 'Двигаю', R: 'Вращаю', S: 'Меняю размер' }[modal.type]; $('modal').style.display = 'block'; $('modal').textContent = `${n}${modal.axis ? ' по оси ' + modal.axis.toUpperCase() : ''} · X, Y, Z — ось · клик или Enter — принять · Esc — отменить`; }
+function modalMove() {
+  const m = modal, o = selObj(); if (!o) return;
+  const dx = (mouse[0] - m.start[0]) / MV.k, dy = -(mouse[1] - m.start[1]) / MV.k, ax = m.axis, sh = shotAt(T);
+  const d = [ax && ax !== 'x' ? 0 : dx, ax === 'y' ? dy : ax ? 0 : dy, ax === 'z' ? dy : 0];
+  if (m.type === 'G') {
+    if (o.kind === 'hero') setVal(o.tr.pos, T, [R3(m.pos[0] + d[0]), R3(m.pos[1] + d[1])]);
+    else if (o.kind === 'prop') setVal(o.tr.pos, T, m.pos.map((v, i) => R3(v + d[i])));
+    else { setVal(sh.s.tr.pos, sh.ts, m.pos.map((v, i) => R3(v + d[i]))); setVal(sh.s.tr.aim, sh.ts, m.aim.map((v, i) => R3(v + d[i]))); }
+  } else if (m.type === 'R') {
+    const deg = Math.round((mouse[0] - m.start[0]) * 0.5);
+    if (o.kind === 'hero') setVal(o.tr.rot, T, Math.round(m.rot + deg), true);
+    else if (o.kind === 'prop') { o.o.tr.rot = o.o.tr.rot || []; const r = m.rot.slice(); r[ax === 'x' ? 0 : ax === 'y' ? 1 : 2] += deg; setVal(o.o.tr.rot, T, r, !o.o.tr.rot.length); }
+    else if (ax === 'x' || ax === 'y') setVal(sh.s.tr.aim, sh.ts, [m.aim[0], m.aim[1], R3(m.aim[2] + dy)]);        // наклон камеры
+    else { const r = -deg * Math.PI / 180, vx = m.aim[0] - m.pos[0], vy = m.aim[1] - m.pos[1]; setVal(sh.s.tr.aim, sh.ts, [R3(m.pos[0] + vx * Math.cos(r) - vy * Math.sin(r)), R3(m.pos[1] + vx * Math.sin(r) + vy * Math.cos(r)), m.aim[2]]); }
+  } else {
+    const k = Math.max(0.05, 1 + (mouse[0] - m.start[0]) / 150);
+    o.o.size = m.size.map((v, i) => !ax || 'xyz'[i] === ax ? R3(Math.max(0.005, v * k)) : v); rebuild();
+  }
+  frame();
+}
+function modalEnd(ok) { if (!modal) return; modal = null; $('modal').style.display = 'none'; if (!ok) return doUndo(); changed(true); }
+window.addEventListener('mousedown', e => { if (!modal) return; e.stopPropagation(); e.preventDefault(); modalEnd(e.button === 0); }, true);
+function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
 $('bUndo').onclick = doUndo;
-$('bNew').onclick = () => { if (confirm('Начать новую сцену? Текущая останется только в сохранённом файле.')) setScene(demoScene()); };
-$('bSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(SC)], { type: 'application/json' })); a.download = (SC.name || 'сцена').replace(/[^\wа-яА-ЯёЁ .-]+/g, '_') + '.scene.json'; a.click(); };
-$('bOpen').onclick = () => $('file').click();
+$('bNew').onclick = () => { if (confirm('Начать новую сцену? Текущая останется только в сохранённом файле.')) { FH = null; fileLabel(''); setScene(demoScene()); } };
+const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
+$('bSave').onclick = async () => {
+  if (FH) return fileWrite();
+  if (window.showSaveFilePicker) { try { FH = await showSaveFilePicker({ suggestedName: (SC.name || 'сцена') + '.scene.json', types: [{ description: 'Сцена аниматика', accept: { 'application/json': ['.json'] } }] }); SC.name = FH.name.replace(/\.scene\.json$|\.json$/, ''); await fileWrite(); } catch (e) { } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(SC)], { type: 'application/json' })); a.download = (SC.name || 'сцена').replace(/[^\wа-яА-ЯёЁ .-]+/g, '_') + '.scene.json'; a.click(); };
+$('bOpen').onclick = async () => {
+  if (!window.showOpenFilePicker) return $('file').click();
+  try {
+    const [h] = await showOpenFilePicker({ types: [{ description: 'Сцена аниматика', accept: { 'application/json': ['.json'] } }] });
+    const f = await h.getFile(), sc = JSON.parse(await f.text()); if (!sc.shots || !sc.shots.length) throw 0;
+    sc.name = h.name.replace(/\.scene\.json$|\.json$/, ''); FH = null; setScene(sc); FH = h; fhMod = f.lastModified; fileLabel('');
+    if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') { FH = null; fileLabel(''); toast('Файл открыт без связи: запись не разрешена'); }
+  } catch (e) { if (e && e.name !== 'AbortError') alert('Не удалось прочитать файл сцены.'); }
+};
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const s = JSON.parse(await f.text()); if (!s.shots || !s.shots.length) throw 0; s.name = s.name || f.name.replace(/\.scene\.json$|\.json$/, ''); setScene(s); } catch (err) { alert('Не удалось прочитать файл сцены.'); } e.target.value = ''; };
 $('cPlate').onchange = frame;
 window.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (modal) { e.preventDefault(); if (e.code === 'Escape') modalEnd(false); else if (e.code === 'Enter') modalEnd(true); else if ('KeyX KeyY KeyZ'.includes(e.code)) { modal.axis = modal.axis === e.code[3].toLowerCase() ? null : e.code[3].toLowerCase(); modalHint(); modalMove(); } return; }
+  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
+  if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
+  if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delKey(); }
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); doUndo(); }
   if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') { T = clamp(T + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / FPS), 0, total() - 1 / FPS); frame(); }
 });
 
@@ -477,21 +604,49 @@ function recFrame() {
   if ($('cPlate').checked) { const s = shotAt(T).s; recCx.fillStyle = 'rgba(15,15,18,.4)'; recCx.fillRect(0, 0, 1280, 76); recCx.fillStyle = '#fff'; recCx.font = 'bold 22px sans-serif'; recCx.fillText(`${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}`, 16, 30); recCx.font = '20px sans-serif'; recCx.fillStyle = '#e6e6e6'; recCx.fillText(s.act || '', 16, 60); }
 }
 function stopRec() { playing = false; rec.stop(); }
-$('bRec').onclick = () => {
+function recLive() {
   if (rec) return stopRec();
   recCv = document.createElement('canvas'); recCv.width = 1280; recCv.height = 720; recCx = recCv.getContext('2d');
   const type = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type) return alert('Этот браузер не умеет записывать видео со страницы.');
   const chunks = []; rec = new MediaRecorder(recCv.captureStream(FPS), { mimeType: type, videoBitsPerSecond: 8e6 });
   rec.ondataavailable = e => chunks.push(e.data);
-  rec.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(chunks, { type })); a.download = (SC.name || 'аниматик') + ($('cPlate').checked ? '' : '_clean') + (type.includes('mp4') ? '.mp4' : '.webm'); a.click(); rec = null; $('bRec').textContent = 'Видео'; };
+  rec.onstop = () => { download(new Blob(chunks, { type }), (SC.name || 'аниматик') + ($('cPlate').checked ? '' : '_clean') + (type.includes('mp4') ? '.mp4' : '.webm')); rec = null; $('bRec').textContent = 'Рендер'; };
   T = 0; frame(); recFrame(); rec.start(); playing = true; $('bRec').textContent = '■ Стоп'; $('bPlay').textContent = '❚❚ Пауза';
+}
+let rendering = false;
+async function render(plate) {       // каждый кадр ролика по очереди, ровно 24 к/с, 1280×720
+  const cfg = { codec: 'avc1.640028', width: 1280, height: 720, bitrate: 8e6, framerate: FPS };
+  if (!window.VideoEncoder || !(await VideoEncoder.isConfigSupported(cfg)).supported) return null;
+  recCv = document.createElement('canvas'); recCv.width = 1280; recCv.height = 720; recCx = recCv.getContext('2d');
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: 1280, height: 720 }, fastStart: 'in-memory' });
+  let err = null; const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => err = e }); enc.configure(cfg);
+  const N = Math.round(total() * FPS), was = $('cPlate').checked, t0 = T; $('cPlate').checked = plate;
+  renderer.setSize(1280, 720, false); renderer.setPixelRatio(1);
+  for (let f = 0; f < N && rendering && !err; f++) {
+    T = f / FPS; apply(T); renderer.render(scene, cam); recFrame();
+    const vf = new VideoFrame(recCv, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 48 === 0 }); vf.close();
+    if (f % 12 === 0) { $('prog').textContent = `Рендер${plate ? ' с плашкой' : ' чистой версии'}: ${Math.round(f / N * 100)}% · Esc — остановить`; await new Promise(r => setTimeout(r, 0)); }
+    while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+  }
+  const ok = rendering && !err; if (ok) { await enc.flush(); muxer.finalize(); } enc.close();
+  $('cPlate').checked = was; T = t0; resize();
+  return ok ? new Blob([muxer.target.buffer], { type: 'video/mp4' }) : false;
+}
+$('bRec').onclick = async () => {
+  if (rec) return stopRec();
+  if (rendering) { rendering = false; return; }
+  rendering = true; playing = false; $('prog').style.display = 'flex'; $('bPlay').textContent = '▶ Играть';
+  const name = SC.name || 'аниматик'; let fell = false;
+  for (const plate of [true, false]) { const b = await render(plate); if (b === null) { fell = true; break; } if (!b) break; download(b, name + (plate ? '' : '_clean') + '.mp4'); await new Promise(r => setTimeout(r, 400)); }
+  rendering = false; $('prog').style.display = 'none'; frame();
+  if (fell) recLive();
 };
-
+window.addEventListener('keydown', e => { if (rendering && e.code === 'Escape') rendering = false; });
 // ---------- старт ----------
 let init = null;
 try { init = JSON.parse(localStorage.getItem('valpod_animatik')); } catch (e) { }
 window.addEventListener('resize', resize);
-SC = init && init.shots && init.shots.length ? init : demoScene();
+SC = init && init.shots && init.shots.length ? migrate(init) : demoScene();
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, w2s: (x, y) => w2s(x, y).map(v => v / DPR), get sel() { return sel; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); }, walkTo: (id, x, y) => { sel = { kind: 'hero', id }; walk(hero(id), x, y); } };
+window.ANIM = { setScene, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
