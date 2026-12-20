@@ -44,12 +44,14 @@
   #presets div { display:grid; grid-template-columns:52px 1fr; gap:8px; align-items:center; padding:3px 6px; cursor:pointer; border-bottom:1px solid var(--line); }
   #presets div:hover { background:#23303a; } #presets div.on { background:#1f4c55; } #presets canvas { display:block; }
   #vsw { position:absolute; right:8px; top:6px; z-index:2; display:flex; gap:4px; } #vsw button { padding:3px 9px; font-size:12px; }
+  #kbar { position:fixed; display:none; gap:3px; padding:3px; background:#232930; border:1px solid var(--line); border-radius:6px; z-index:4; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  #kbar canvas { width:26px; height:22px; background:#14181b; border:1px solid #3a424a; border-radius:3px; cursor:pointer; display:block; } #kbar canvas:hover { border-color:var(--acc); } #kbar canvas.on { border-color:#fff; }
   #modal { position:fixed; left:50%; top:54px; transform:translateX(-50%); background:#04252a; color:#bff4fb; border:1px solid var(--acc); border-radius:8px; padding:6px 12px; display:none; z-index:5; }
   #prog { position:fixed; inset:0; background:rgba(8,10,12,.82); display:none; align-items:center; justify-content:center; z-index:9; font-size:15px; }
 </style>
 </head>
 <body>
-<div id="modal"></div><div id="prog"></div>
+<div id="kbar"></div><div id="modal"></div><div id="prog"></div>
 <div id="app">
   <div id="bar">
     <b>АНИМАТИК</b>
@@ -80,6 +82,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12210000"></script>
+<script type="module" src="./app.js?v=12210010"></script>
 </body>
 </html>

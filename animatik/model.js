@@ -8,7 +8,7 @@ export const PRESETS = [
   ['Линейно', LINEAR], ['100 / 100', INF(100, 100)], ['75 / 75', INF(75, 75)], ['50 / 50', INF(50, 50)], ['33 / 33', INF(33, 33)],
   ['25 / 25', INF(25, 25)], ['10 / 10', INF(10, 10)], ['5 / 100', INF(5, 100)], ['100 / 5', INF(100, 5)],
   ['С замахом', [0.36, 0, 0.66, -0.4]], ['С перелётом', [0.34, 1.4, 0.64, 1]], ['Скачок', 'hold']];
-export const ktype = e => e === 'hold' ? 'hold' : e && e[0] === e[1] && e[2] === e[3] ? 'lin' : 'bez';
+export const ktype = e => e === 'hold' ? 'hold' : e === 'auto' ? 'auto' : e && e[0] === e[1] && e[2] === e[3] ? 'lin' : 'bez';
 export function bez(e, u) {
   const [x1, y1, x2, y2] = e;
   if (x1 === y1 && x2 === y2) return u;
@@ -17,7 +17,7 @@ export function bez(e, u) {
   for (let i = 0; i < 24; i++) { const x = f(x1, x2, s); if (Math.abs(x - u) < 1e-5) break; if (x < u) lo = s; else hi = s; s = (lo + hi) / 2; }
   return f(y1, y2, s);
 }
-export const ez = (e, u) => e === 'hold' ? 0 : bez(e || SMOOTH, u);
+export const ez = (e, u) => e === 'hold' ? 0 : bez(Array.isArray(e) ? e : SMOOTH, u);
 const lerp = (a, b, u) => a + (b - a) * u;
 export const L = {
   num: lerp,
@@ -35,7 +35,22 @@ export function seg(keys, t) {
 export function val(keys, t, kind, dflt) {
   const s = seg(keys, t); if (!s) return dflt;
   if (!s.b || s.a.e === 'hold') return s.a.v;
+  if (s.a.e === 'auto' || s.b.e === 'auto') return herm(keys, s, kind);
   return L[kind](s.a.v, s.b.v, ez(s.a.e, s.u));
+}
+// Авто-Безье (круглый ключ): значение проходит через ключ без остановки, скорость берётся по соседним ключам.
+function herm(keys, s, kind) {
+  const { a, b, u } = s, i = keys.indexOf(a), p = keys[i - 1], n = keys[i + 2], dt = Math.max(1e-6, b.t - a.t);
+  const arr = v => Array.isArray(v) ? v : [v], w = x => kind === 'ang' ? ((x % 360) + 540) % 360 - 180 : x;
+  const A = arr(a.v), B = arr(b.v), P = p && arr(p.v), N = n && arr(n.v), lin = e => Array.isArray(e) && e[0] === e[1] && e[2] === e[3];
+  const out = A.map((av, c) => {
+    const d = w(B[c] - av);
+    const m0 = a.e === 'auto' ? (P && p.e !== 'hold' ? (d + w(av - P[c])) / (b.t - p.t) : 0) : lin(a.e) ? d / dt : 0;
+    const m1 = b.e === 'auto' ? (N ? (w(N[c] - B[c]) + d) / (n.t - a.t) : 0) : lin(a.e) ? d / dt : 0;
+    const u2 = u * u, u3 = u2 * u;
+    return av + (u3 - 2 * u2 + u) * dt * m0 + (3 * u2 - 2 * u3) * d + (u3 - u2) * dt * m1;
+  });
+  return Array.isArray(a.v) ? out : out[0];
 }
 export const step = (keys, t, dflt) => { const s = seg(keys, t); return s ? (s.a.t <= t + 1e-6 ? s.a.v : dflt) : dflt; };
 export const HGT = (m, kid) => m === 'sit' ? [0.45, kid ? 0.42 : 0.62] : m === 'lap' ? [0.62, 0.42] : [0, kid ? 0.95 : 1.42];

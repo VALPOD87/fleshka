@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210000';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210010';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -343,7 +343,7 @@ function drawInsp() {
   if (ck && ck.def[2] !== 'step') {
     const last = ck.keys.indexOf(ck.k) === ck.keys.length - 1;
     html += `<h3>Кривая ключа · ${ck.def[1]}</h3>` + (last ? '<div class="dim">Это последний ключ параметра — после него движения нет.</div>'
-      : `<div class="row"><button data-kt="lin" title="Линейная интерполяция">◆ Линейно</button><button data-kt="bez" title="Безье">⧗ Безье</button><button data-kt="hold" title="Скачок">■ Скачок</button></div>
+      : `<div class="row"><button data-kt="lin" title="Линейная интерполяция">◆ Линейно</button><button data-kt="bez" title="Безье">⧗ Безье</button><button data-kt="auto" title="Авто-Безье: проходит ключ без остановки">● Авто</button><button data-kt="hold" title="Скачок">■ Скачок</button></div>
 <div class="row" id="infRow"><label>Влияние</label>выход <input type="number" class="n3" id="iOut" min="0.1" max="100" step="1">вход <input type="number" class="n3" id="iIn" min="0.1" max="100" step="1">%</div>
 <canvas id="curve" width="230" height="150"></canvas><div class="dim" id="curveName"></div>
 <div id="presets">${PRESETS.map(([n], i) => `<div data-preset="${i}"><canvas width="52" height="28" data-thumb="${i}"></canvas><span>${n}</span></div>`).join('')}</div>`);
@@ -413,6 +413,7 @@ function camMove(s, type) {          // типовые движения: два 
 
 // ---------- редактор кривой ключа ----------
 function drawCurve(cv, e, pad, handles) {
+  if (e === 'auto') { e = [0.3, 0.3, 0.7, 0.7]; handles = false; }
   const x = cv.getContext('2d'), W = cv.width, H = cv.height, w = W - pad * 2, h = H - pad * 2;
   const X = u => pad + u * w, Y = v => H - pad - v * h * 0.62 - h * 0.19;       // запас сверху и снизу под перелёт
   x.clearRect(0, 0, W, H); x.fillStyle = '#14181b'; x.fillRect(0, 0, W, H);
@@ -427,8 +428,8 @@ function drawCurve(cv, e, pad, handles) {
   }
   return { w, h, pad };
 }
-function drawSpeed(cv, e) {
-  const x = cv.getContext('2d'), W = cv.width, H = cv.height, p = 3; x.clearRect(0, 0, W, H); x.strokeStyle = '#4f8df5'; x.lineWidth = 1.5; x.beginPath();
+function drawSpeed(cv, e, lw) {
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, p = 3; x.clearRect(0, 0, W, H); x.strokeStyle = '#4f8df5'; x.lineWidth = lw || 1.5; x.beginPath();
   if (e === 'hold') { x.moveTo(p, H - p); x.lineTo(W - p, H - p); x.lineTo(W - p, p); x.stroke(); return; }
   const n = 80, v = []; for (let i = 0; i < n; i++) v.push((bez(e, (i + 1) / n) - bez(e, i / n)) * n);
   const lo = Math.min(0, ...v), hi = Math.max(1e-3, ...v);
@@ -441,7 +442,7 @@ function curveUI(ck) {
   const isInf = e => Array.isArray(e) && e[1] === 0 && e[3] === 1 && ktype(e) === 'bez';
   const name = () => {
     const e = get(), p = PRESETS.findIndex(([, q]) => J(q) === J(e)), t = ktype(e);
-    $('curveName').textContent = t === 'lin' ? 'Линейно' : t === 'hold' ? 'Скачок' : isInf(e) ? '' : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', ');
+    $('curveName').textContent = t === 'lin' ? 'Линейно' : t === 'hold' ? 'Скачок' : t === 'auto' ? 'Авто-Безье: проходит через ключ без остановки' : isInf(e) ? '' : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', ');
     document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', +b.dataset.preset === p));
     document.querySelectorAll('[data-kt]').forEach(b => b.classList.toggle('on', b.dataset.kt === t));
     $('infRow').style.display = isInf(e) ? '' : 'none';
@@ -451,11 +452,11 @@ function curveUI(ck) {
   document.querySelectorAll('[data-thumb]').forEach(c => drawSpeed(c, PRESETS[+c.dataset.thumb][1]));
   const setE = e => { push(); const ks = multi.size > 1 ? [...multi].filter(k => k.v !== undefined && typeof k.v !== 'string') : [ck.k]; for (const k of ks) { if (J(e) === J(SMOOTH)) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; } saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); };
   document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => setE(PRESETS[+b.dataset.preset][1]));
-  document.querySelectorAll('[data-kt]').forEach(b => b.onclick = () => { const t = b.dataset.kt; if (t === ktype(get())) return; setE(t === 'lin' ? LINEAR : t === 'hold' ? 'hold' : INF(33, 33)); });
+  document.querySelectorAll('[data-kt]').forEach(b => b.onclick = () => { const t = b.dataset.kt; if (t === ktype(get())) return; setE(t === 'lin' ? LINEAR : t === 'hold' ? 'hold' : t === 'auto' ? 'auto' : INF(33, 33)); });
   const inf = () => setE(INF(clamp(+$('iOut').value || 0.1, 0.1, 100), clamp(+$('iIn').value || 0.1, 0.1, 100)));
   $('iOut').onchange = inf; $('iIn').onchange = inf;
   cv.onmousedown = ev => {
-    let e = get(); if (e === 'hold') return; e = e.slice();
+    let e = get(); if (!Array.isArray(e)) return; e = e.slice();
     const r = cv.getBoundingClientRect(), pt = m => [(m.clientX - r.left - g.pad) / g.w, (r.bottom - m.clientY - g.pad - g.h * 0.19) / (g.h * 0.62)];
     const [ux, uy] = pt(ev), d = i => Math.hypot((e[i] - ux) * g.w, (e[i + 1] - uy) * g.h * 0.62), i = d(0) < d(2) ? 0 : 2;
     if (d(i) > 16) return; push();
@@ -463,6 +464,31 @@ function curveUI(ck) {
     const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); saveLocal(); };
     window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
   };
+}
+
+// ---------- полоска значков интерполяции у выбранного ключа ----------
+const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ['100 / 100', INF(100, 100)], ['50 / 50', INF(50, 50)], ['33 / 33', INF(33, 33)], ['25 / 25', INF(25, 25)], ['10 / 10', INF(10, 10)], ['5 / 100', INF(5, 100)], ['100 / 5', INF(100, 5)], ['Скачок', 'hold']];
+function applyE(e) {
+  const ck = curKey(); if (!ck) return; const o = ck.o, ok = new Set(); for (const d of TRACKS[o.kind]) if (d[2] !== 'step') for (const q of o.tr[d[0]] || []) ok.add(q);
+  push(); for (const k of (multi.size > 1 ? [...multi] : [ck.k])) if (ok.has(k)) { if (JSON.stringify(e) === JSON.stringify(SMOOTH)) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; }
+  saveLocal(); drawInsp(); frame();
+}
+const kbar = $('kbar');
+kbar.innerHTML = KB.map(([n], i) => `<canvas width="52" height="44" data-kb="${i}" title="${n}"></canvas>`).join('');
+kbar.querySelectorAll('canvas').forEach(c => {
+  const e = KB[+c.dataset.kb][1];
+  if (e === 'auto') { const x = c.getContext('2d'); x.strokeStyle = '#4f8df5'; x.lineWidth = 3; x.beginPath(); x.arc(26, 22, 11, 0, 7); x.stroke(); }
+  else if (e === LINEAR) { const x = c.getContext('2d'); x.strokeStyle = '#4f8df5'; x.lineWidth = 3; x.beginPath(); x.moveTo(26, 9); x.lineTo(39, 22); x.lineTo(26, 35); x.lineTo(13, 22); x.closePath(); x.stroke(); }
+  else drawSpeed(c, e, 3);
+  c.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); applyE(e); };
+});
+function placeKbar() {
+  const ck = curKey(), row = ck && ck.def[2] !== 'step' && !drag && ROWS.find(r => r.n === selKey.tr);
+  if (!row) { kbar.style.display = 'none'; return; }
+  const r = tl.getBoundingClientRect(), x = t2x(ck.k.t + row.off), cur = JSON.stringify(ck.k.e === undefined ? SMOOTH : ck.k.e);
+  if (x < LBL - 4 || x > r.width) { kbar.style.display = 'none'; return; }
+  kbar.style.display = 'flex'; kbar.style.left = Math.min(r.left + x + 12, window.innerWidth - kbar.offsetWidth - 6) + 'px'; kbar.style.top = (r.top + row.y - 40) + 'px';
+  kbar.querySelectorAll('canvas').forEach(c => c.classList.toggle('on', JSON.stringify(KB[+c.dataset.kb][1]) === cur));
 }
 
 // ---------- таймлайн ----------
@@ -496,7 +522,8 @@ function drawTL() {
         const x = t2x(k.t + o.off); if (x < LBL - 4) return;
         const on = n !== 'sum' && multi.has(k) || selKey && (n === 'sum' ? selKey.sum !== undefined && Math.abs(selKey.sum - k.t) < 1e-4 : selKey.tr === n && selKey.i === j);
         const kt = q => n === 'sum' ? 'lin' : kind === 'step' ? 'hold' : ktype(q.e === undefined ? SMOOTH : q.e);
-        const tout = j < keys.length - 1 || j === 0 ? kt(k) : kt(keys[j - 1]), tin = j > 0 ? kt(keys[j - 1]) : tout;
+        const pin = j > 0 ? kt(keys[j - 1]) : null, me = kt(k), inn = pin === 'auto' ? 'bez' : pin;
+        const tout = me === 'auto' ? 'auto' : j < keys.length - 1 || j === 0 ? me : inn, tin = me === 'auto' ? 'auto' : j > 0 ? inn : tout;
         diamond(x, y, on, n === 'sum', tin, tout);
       });
       ROWS.push({ y, n, keys, off: o.off });
@@ -511,12 +538,13 @@ function drawTL() {
   function diamond(x, y, on, sum, tin, tout) {
     const r = sum ? 5 : 6; tx.beginPath();
     for (const [d, t] of [[-1, tin], [1, tout]]) {
+      if (t === 'auto') { tx.moveTo(x, y - r); tx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, d < 0); tx.closePath(); continue; }
       const P = t === 'hold' ? [[0, -r + 1], [r - 1, -r + 1], [r - 1, r - 1], [0, r - 1]] : t === 'bez' ? [[0, -r], [r - 1, -r], [r * 0.3, 0], [r - 1, r], [0, r]] : [[0, -r], [r, 0], [0, r]];
       P.forEach(([px, py], i) => i ? tx.lineTo(x + d * px, y + py) : tx.moveTo(x + d * px, y + py)); tx.closePath();
     }
-    tx.fillStyle = on ? '#fff' : (sum ? '#9aa4ad' : '#ffd23c'); tx.fill();
+    tx.fillStyle = on ? '#27d3e6' : (sum ? '#c9d0d6' : '#fff'); tx.fill();
   }
-  drawTL.yS = yS; drawTL.hS = hS;
+  drawTL.yS = yS; drawTL.hS = hS; placeKbar();
 }
 function tlHit(px, py) {
   for (const r of ROWS) if (Math.abs(py - r.y) < 10) for (let j = 0; j < r.keys.length; j++) if (Math.abs(px - t2x(r.keys[j].t + r.off)) < 8) return { row: r, j };
@@ -619,6 +647,12 @@ tl.addEventListener('mousedown', e => {
   if (h && h.row) {
     const k = h.row.keys[h.j];
     if (h.row.n === 'sum') { multi.clear(); selKey = { sum: k.t }; }
+    else if (e.metaKey || e.ctrlKey) {
+      const o = selObj(), ok = new Set(); for (const d of TRACKS[o.kind]) if (d[2] !== 'step') for (const q of o.tr[d[0]] || []) ok.add(q);
+      if (!multi.has(k)) { multi.clear(); multi.add(k); } selKey = { tr: h.row.n, i: h.j };
+      if (ok.has(k)) { push(); const t = ktype(k.e === undefined ? SMOOTH : k.e), nx = t === 'lin' ? INF(33, 33) : t === 'bez' ? 'auto' : LINEAR; for (const q of multi) if (ok.has(q)) q.e = Array.isArray(nx) ? nx.slice() : nx; saveLocal(); }
+      drawInsp(); frame(); return;
+    }
     else {
       if (e.shiftKey) { const c = curKey(); if (c) multi.add(c.k); multi.has(k) ? multi.delete(k) : multi.add(k); }
       else if (!multi.has(k)) { multi.clear(); multi.add(k); }
