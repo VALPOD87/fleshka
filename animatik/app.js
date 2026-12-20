@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210011';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210016';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -613,9 +613,9 @@ window.addEventListener('mousemove', e => {
     const [px] = mpos(e, tl);
     if (drag.tl === 'scrub') T = snap(clamp(x2t(px), 0, total() - 1 / FPS));
     else if (drag.tl.row) {
-      const r = drag.tl.row, o = selObj(), lim = o.kind === 'cam' ? drag.tl.shot.dur : 1e9, t = clamp(R3(snap(x2t(px) - r.off)), 0, lim); once();
+      const r = drag.tl.row, o = selObj(), lim = 1e9, lo = o.kind === 'cam' ? -600 : 0, t = clamp(R3(snap(x2t(px) - r.off)), lo, lim); once();
       if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
-      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = clamp(R3(snap(t0 + dt)), 0, lim); }
+      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = clamp(R3(snap(t0 + dt)), lo, lim); }
       else drag.tl.key.t = t;
     } else if (drag.tl.edge !== undefined) {
       const i = drag.tl.edge, s = SC.shots[i], st = shotStart(i), d = Math.max(0.5, snap(x2t(px) - st)); once();
