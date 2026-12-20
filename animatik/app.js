@@ -552,11 +552,10 @@ window.addEventListener('mousemove', e => {
     const [px] = mpos(e, tl);
     if (drag.tl === 'scrub') T = snap(clamp(x2t(px), 0, total() - 1 / FPS));
     else if (drag.tl.row) {
-      const r = drag.tl.row, o = selObj(), t = Math.max(0, R3(snap(x2t(px) - r.off))); once();
+      const r = drag.tl.row, o = selObj(), lim = o.kind === 'cam' ? drag.tl.shot.dur : 1e9, t = clamp(R3(snap(x2t(px) - r.off)), 0, lim); once();
       if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
-      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = Math.max(0, R3(snap(t0 + dt))); }
+      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = clamp(R3(snap(t0 + dt)), 0, lim); }
       else drag.tl.key.t = t;
-      T = clamp(t + r.off, 0, total() - 1 / FPS);
     } else if (drag.tl.edge !== undefined) {
       const i = drag.tl.edge, s = SC.shots[i], st = shotStart(i), d = Math.max(0.5, snap(x2t(px) - st)); once();
       ripple(st + s.dur, d - s.dur); s.dur = R3(d);
@@ -592,7 +591,7 @@ tl.addEventListener('mousedown', e => {
       else if (!multi.has(k)) { multi.clear(); multi.add(k); }
       selKey = { tr: h.row.n, i: h.j };
     }
-    T = clamp(k.t + h.row.off, 0, total() - 1 / FPS); drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]) }, moved: false };
+    drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]), shot: shotAt(T).s }, moved: false };
   } else if (h) drag = { tl: h, moved: false };
   else if (py < drawTL.yS + drawTL.hS + 4) { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
   else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
