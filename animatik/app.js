@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210010';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210011';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -344,9 +344,9 @@ function drawInsp() {
     const last = ck.keys.indexOf(ck.k) === ck.keys.length - 1;
     html += `<h3>Кривая ключа · ${ck.def[1]}</h3>` + (last ? '<div class="dim">Это последний ключ параметра — после него движения нет.</div>'
       : `<div class="row"><button data-kt="lin" title="Линейная интерполяция">◆ Линейно</button><button data-kt="bez" title="Безье">⧗ Безье</button><button data-kt="auto" title="Авто-Безье: проходит ключ без остановки">● Авто</button><button data-kt="hold" title="Скачок">■ Скачок</button></div>
-<div class="row" id="infRow"><label>Влияние</label>выход <input type="number" class="n3" id="iOut" min="0.1" max="100" step="1">вход <input type="number" class="n3" id="iIn" min="0.1" max="100" step="1">%</div>
+<div class="row" id="infRow"><label>Влияние</label>вход <input type="number" class="n3" id="iIn" min="0.1" max="100" step="1">выход <input type="number" class="n3" id="iOut" min="0.1" max="100" step="1">%</div>
 <canvas id="curve" width="230" height="150"></canvas><div class="dim" id="curveName"></div>
-<div id="presets">${PRESETS.map(([n], i) => `<div data-preset="${i}"><canvas width="52" height="28" data-thumb="${i}"></canvas><span>${n}</span></div>`).join('')}</div>`);
+<div class="dim" style="margin-top:6px">Шаблоны: вход / выход, %</div><div id="presets">${PRESETS.map(([n], i) => `<div data-preset="${i}"><canvas width="52" height="28" data-thumb="${i}"></canvas><span>${n}</span></div>`).join('')}</div>`);
   } else if (ck) html += `<h3>Ключ · ${ck.def[1]}</h3><div class="dim">У этого параметра значение меняется скачком.</div>`;
   el.innerHTML = html;
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
@@ -467,7 +467,7 @@ function curveUI(ck) {
 }
 
 // ---------- полоска значков интерполяции у выбранного ключа ----------
-const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ['100 / 100', INF(100, 100)], ['50 / 50', INF(50, 50)], ['33 / 33', INF(33, 33)], ['25 / 25', INF(25, 25)], ['10 / 10', INF(10, 10)], ['5 / 100', INF(5, 100)], ['100 / 5', INF(100, 5)], ['Скачок', 'hold']];
+const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ...PRESETS.slice(1, 13).map(([n, e]) => ['вход / выход: ' + n, e]), ['Скачок', 'hold']];
 function applyE(e) {
   const ck = curKey(); if (!ck) return; const o = ck.o, ok = new Set(); for (const d of TRACKS[o.kind]) if (d[2] !== 'step') for (const q of o.tr[d[0]] || []) ok.add(q);
   push(); for (const k of (multi.size > 1 ? [...multi] : [ck.k])) if (ok.has(k)) { if (JSON.stringify(e) === JSON.stringify(SMOOTH)) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; }
