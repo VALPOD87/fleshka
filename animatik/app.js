@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210030';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210031';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -210,6 +210,8 @@ function setView(v) {
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v)); resize();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+function resetView() { const sh = shotAt(T), c = camState(sh.s, sh.ts); MV.k = 70; MV.cx = (c.pos[0] + c.aim[0]) / 2; MV.cy = (c.pos[1] + c.aim[1]) / 2; SV.cz = 1.2; frame(); }
+$('bHome').onclick = resetView;
 
 function hit(px, py) {
   const [wx, wy] = s2w(px, py), tol = 12 / MV.k, sh = shotAt(T), c = camState(sh.s, sh.ts);
@@ -886,6 +888,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
+  if (e.code === 'Digit0' || e.code === 'Home') return resetView();
   if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setView(['top', 'front', 'side'][+e.code[5] - 1]);
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delKey(); }
