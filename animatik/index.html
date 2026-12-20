@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аниматик VALPOD</title>
+<style>
+  :root { --bg:#111417; --panel:#191d21; --line:#2a3036; --text:#e6e9ec; --dim:#8a939c; --acc:#27d3e6; --key:#ffd23c; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.35 -apple-system,"Segoe UI",Roboto,Arial,sans-serif; overflow:hidden; }
+  button, select, input { font:inherit; color:var(--text); background:#232930; border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
+  button { cursor:pointer; white-space:nowrap; }
+  button:hover { border-color:var(--acc); }
+  button.on { background:var(--acc); color:#04252a; border-color:var(--acc); }
+  input[type=number] { width:64px; } input[type=text] { width:100%; }
+  #app { display:grid; grid-template-rows:auto 1fr 190px; height:100%; }
+  #bar { display:flex; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #bar .sp { flex:1; } #bar b { margin-right:8px; letter-spacing:.04em; }
+  #mid { display:grid; grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr) 250px; min-height:0; }
+  #mapWrap, #viewWrap { position:relative; min-width:0; min-height:0; border-right:1px solid var(--line); }
+  #map { width:100%; height:100%; display:block; cursor:crosshair; }
+  #viewWrap { display:flex; align-items:center; justify-content:center; background:#0b0d0f; }
+  #viewBox { position:relative; width:100%; aspect-ratio:16/9; max-height:100%; }
+  #view { width:100%; height:100%; display:block; }
+  #plate { position:absolute; left:0; top:0; right:0; padding:6px 10px; background:rgba(15,15,18,.4); pointer-events:none; }
+  #plate b { display:block; } #plate span { color:#d8dcdf; }
+  .hint { position:absolute; left:8px; bottom:6px; color:var(--dim); font-size:11px; pointer-events:none; }
+  #side { background:var(--panel); padding:10px; overflow:auto; }
+  #side h3 { margin:0 0 6px; font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+  #side .row { display:flex; gap:6px; align-items:center; margin:5px 0; flex-wrap:wrap; }
+  #side label { color:var(--dim); min-width:74px; }
+  #list { margin:0 0 10px; padding:0; list-style:none; max-height:150px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+  #list li { padding:4px 8px; cursor:pointer; display:flex; gap:6px; align-items:center; }
+  #list li.sel { background:#23303a; } #list i { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  #tl { display:block; width:100%; height:100%; background:#14181b; border-top:1px solid var(--line); cursor:default; }
+  #file { display:none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <b>АНИМАТИК</b>
+    <button id="bPlay" title="Пробел">▶ Играть</button>
+    <button id="bHero">+ Персонаж</button>
+    <button id="bProp">+ Предмет</button>
+    <button id="bShot">+ Шот с камерой</button>
+    <button id="bDelKey" title="Delete">Удалить ключ</button>
+    <button id="bUndo" title="Ctrl+Z">Отменить</button>
+    <span class="sp"></span>
+    <span id="tc" style="color:var(--dim)"></span>
+    <button id="bNew">Новая</button>
+    <button id="bOpen">Открыть</button>
+    <button id="bSave">Сохранить</button>
+    <label style="color:var(--dim)"><input type="checkbox" id="cPlate" checked> плашка</label>
+    <button id="bRec">Видео</button>
+    <input type="file" id="file" accept=".json">
+  </div>
+  <div id="mid">
+    <div id="mapWrap"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать. Клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать карту.</div></div>
+    <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div></div></div>
+    <div id="side">
+      <h3>Объекты</h3>
+      <ul id="list"></ul>
+      <div id="insp"></div>
+    </div>
+  </div>
+  <canvas id="tl"></canvas>
+</div>
+<script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
