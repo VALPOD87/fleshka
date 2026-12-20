@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210032';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210041';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -644,7 +644,16 @@ function drawTL() {
     }
   }
   tx.fillStyle = '#14181b'; tx.fillRect(0, yS + hS + 2, LBL - 6, H);
-  for (const l of LANES) { tx.fillStyle = '#8a939c'; tx.fillText(l.label, 8, l.y + l.h / 2 + 1); }
+  for (const l of LANES) {
+    tx.fillStyle = '#8a939c'; tx.fillText(l.label, 8, l.y + l.h / 2 + 1);
+    if (l.kind === 'sub') {             // глаз: показывать титры в кадре и в рендере
+      const on = $('cSub').checked, ex = LBL - 22, ey = l.y + l.h / 2; tx.strokeStyle = on ? '#e6e9ec' : '#55616b'; tx.fillStyle = tx.strokeStyle; tx.lineWidth = 1.4;
+      tx.beginPath(); tx.moveTo(ex - 8, ey); tx.quadraticCurveTo(ex, ey - 7, ex + 8, ey); tx.quadraticCurveTo(ex, ey + 7, ex - 8, ey); tx.stroke();
+      tx.beginPath(); tx.arc(ex, ey, 2.4, 0, 7); tx.fill();
+      if (!on) { tx.beginPath(); tx.moveTo(ex - 7, ey + 6); tx.lineTo(ex + 7, ey - 6); tx.stroke(); }
+      tx.lineWidth = 1;
+    }
+  }
   if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yK + 2); }
   ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
@@ -771,7 +780,9 @@ tl.addEventListener('dblclick', e => {
   if (c.kind === 'aud' && !AUD.has(SC.audio[c.i].id)) pickAudio(SC.audio[c.i].id);
 });
 tl.addEventListener('mousedown', e => {
-  const [px, py] = mpos(e, tl), c = px > LBL - 6 ? clipHit(px, py) : null;
+  const [px, py] = mpos(e, tl);
+  if (px < LBL - 6) { const l = LANES.find(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2); if (l) { $('cSub').checked = !$('cSub').checked; return frame(); } }
+  const c = px > LBL - 6 ? clipHit(px, py) : null;
   if (c && c.kind) { const q = (c.kind === 'sub' ? SC.subs : SC.audio)[c.i]; selClip = { kind: c.kind, i: c.i }; multi.clear(); selKey = null; drag = { clip: { q, part: c.part, x0: px, t0: q.t, d0: q.d }, moved: false }; drawInsp(); return frame(); }
   if (selClip) { selClip = null; drawInsp(); }
   const h = tlHit(px, py);
@@ -795,7 +806,7 @@ tl.addEventListener('mousedown', e => {
   else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
   drawInsp(); frame();
 });
-tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); const c = clipHit(px, py); tl.style.cursor = c && c.kind ? (c.part === 'body' ? 'grab' : 'ew-resize') : h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
+tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); const c = clipHit(px, py); tl.style.cursor = px < LBL - 6 && LANES.some(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2) ? 'pointer' : c && c.kind ? (c.part === 'body' ? 'grab' : 'ew-resize') : h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
 tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl), t = x2t(px); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) TV.off = Math.max(0, TV.off + (e.deltaX || e.deltaY) / TV.pps); else { TV.pps = clamp(TV.pps * (e.deltaY < 0 ? 1.2 : 0.83), 4, 240); TV.off = Math.max(0, t - (px - LBL) / TV.pps); } frame(); }, { passive: false });
 
 window.addEventListener('mousedown', e => { if (selClip && e.target !== tl && !e.target.closest('#insp')) { selClip = null; drawInsp(); frame(); } }, true);
