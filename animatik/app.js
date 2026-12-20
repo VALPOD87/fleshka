@@ -160,6 +160,51 @@ function drawMap(st) {
     mx.fillStyle = '#cfd5da'; mx.fillText(h.id + (s.m === 'sit' ? ' · сидит' : ''), px, py - r - 4 * DPR);
   }
 }
+// ---------- вид сбоку: та же сцена в разрезе, по вертикали — высота ----------
+const sd = $('side2'), sx = sd.getContext('2d');
+let SV = { a: 0, cz: 1.2 };          // a: 0 — спереди (по горизонтали X), 1 — сбоку (по горизонтали Y)
+const sc0 = () => SV.a ? MV.cy : MV.cx;
+const v2s = (hv, z) => [sd.width / 2 + (hv - sc0()) * MV.k * DPR, sd.height / 2 - (z - SV.cz) * MV.k * DPR];
+const s2v = (px, py) => [sc0() + (px * DPR - sd.width / 2) / (MV.k * DPR), SV.cz - (py * DPR - sd.height / 2) / (MV.k * DPR)];
+function drawSide(st) {
+  const W = sd.width, H = sd.height, a = SV.a, K = MV.k * DPR; sx.fillStyle = '#13171a'; sx.fillRect(0, 0, W, H);
+  const box = (hv, z, w, hh, fill, stroke) => { const [px, py] = v2s(hv, z); if (fill) { sx.fillStyle = fill; sx.fillRect(px - w * K / 2, py - hh * K / 2, w * K, hh * K); } if (stroke) { sx.strokeStyle = stroke; sx.strokeRect(px - w * K / 2, py - hh * K / 2, w * K, hh * K); } };
+  for (const [s, m] of M.statics) {
+    if (s.size[2] < 0.03 && s.size[0] > 3) continue;
+    const p = [m.position.x, -m.position.z, m.position.y], q = Math.abs(Math.sin((s.rot || 0) * Math.PI / 180)) > 0.7 ? 1 - a : a;
+    sx.globalAlpha = s.size[2] > 2 ? 0.22 : 0.5; box(p[a], p[2], s.size[q], s.size[2], css(s.color)); sx.globalAlpha = 1;
+  }
+  const [, fy] = v2s(0, 0); sx.strokeStyle = '#3a444c'; sx.beginPath(); sx.moveTo(0, fy); sx.lineTo(W, fy); sx.stroke();
+  for (const h of SC.heroes) {
+    const s = heroState(h, T); if (!s) continue; const w = h.kid ? 0.34 : 0.46, hs = h.kid ? 0.18 : 0.23, on = sel && sel.kind === 'hero' && sel.id === h.id;
+    box([s.x, s.y][a], s.base + s.hgt / 2, w, s.hgt, css(h.color), on ? '#fff' : null); box([s.x, s.y][a], s.base + s.hgt + (h.kid ? 0.11 : 0.14), hs, hs * 1.1, '#c7bdb3');
+  }
+  for (const p of SC.props) { const q = propState(p, T); if (!q) continue; box(q[a], q[2], Math.max(p.size[a], 0.05), Math.max(p.size[2], 0.05), css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : '#0006'); }
+  const c = st.c, [cx, cy] = v2s(c.pos[a], c.pos[2]), [ax, ay] = v2s(c.aim[a], c.aim[2]);
+  sx.strokeStyle = 'rgba(39,211,230,.55)'; sx.setLineDash([4, 4]); sx.beginPath(); sx.moveTo(cx, cy); sx.lineTo(ax, ay); sx.stroke(); sx.setLineDash([]);
+  sx.fillStyle = '#27d3e6'; sx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
+  sx.beginPath(); sx.arc(ax, ay, 5 * DPR, 0, 7); sx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; sx.fill();
+}
+function sideHit(px, py) {
+  const [hv, z] = s2v(px, py), tol = 12 / MV.k, a = SV.a, sh = shotAt(T), c = camState(sh.s, sh.ts);
+  if (Math.hypot(hv - c.aim[a], z - c.aim[2]) < tol) return { kind: 'cam', part: 'aim' };
+  if (Math.hypot(hv - c.pos[a], z - c.pos[2]) < tol * 1.2) return { kind: 'cam', part: 'pos' };
+  for (const p of SC.props) { const q = propState(p, T); if (q && Math.abs(hv - q[a]) < Math.max(0.08, p.size[a] / 2) && Math.abs(z - q[2]) < Math.max(0.08, p.size[2] / 2)) return { kind: 'prop', id: p.id }; }
+  for (const h of SC.heroes) { const s = heroState(h, T); if (s && Math.abs(hv - [s.x, s.y][a]) < 0.25 && z > 0 && z < s.base + s.hgt + 0.3) return { kind: 'hero', id: h.id }; }
+  return null;
+}
+sd.addEventListener('contextmenu', e => e.preventDefault());
+sd.addEventListener('mousedown', e => {
+  const [px, py] = mpos(e, sd);
+  if (e.button !== 0) { drag = { span: [px, py, sc0(), SV.cz] }; return; }
+  const h = sideHit(px, py); if (!h) return;
+  if (h.kind === 'cam') { sel = { kind: 'cam' }; selKey = null; drag = { scam: h.part, moved: false }; }
+  else { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { sobj: h, moved: false }; }
+  drawList(); drawInsp(); frame();
+});
+sd.addEventListener('wheel', e => { e.preventDefault(); MV.k = clamp(MV.k * (e.deltaY < 0 ? 1.15 : 0.87), 12, 400); frame(); }, { passive: false });
+$('bAxis').onclick = () => { SV.a = 1 - SV.a; $('bAxis').textContent = SV.a ? 'Сбоку' : 'Спереди'; frame(); };
+
 function hit(px, py) {
   const [wx, wy] = s2w(px, py), tol = 12 / MV.k, sh = shotAt(T), c = camState(sh.s, sh.ts);
   if (Math.hypot(wx - c.aim[0], wy - c.aim[1]) < tol) return { kind: 'cam', part: 'aim' };
@@ -430,14 +475,14 @@ function tlHit(px, py) {
 function frame() {
   const st = apply(T);
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
-  renderer.render(scene, cam); drawMap(st); drawTL();
+  renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
   const s = st.sh.s;
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
   $('plate').innerHTML = `<b>${esc(s.id)} · ${s.dur.toFixed(1)} с · ${esc(s.plan)}</b><span>${esc(s.act)}</span>`;
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
 }
 function resize() {
-  for (const c of [map, tl]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * DPR); c.height = Math.round(r.height * DPR); }
+  for (const c of [map, sd, tl]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * DPR); c.height = Math.round(r.height * DPR); }
   const r = $('viewBox').getBoundingClientRect(); renderer.setPixelRatio(DPR); renderer.setSize(r.width, r.height, false); frame();
 }
 let lastTS = 0;
@@ -464,6 +509,14 @@ window.addEventListener('mousemove', e => {
   if (!drag) return;
   const once = () => { if (!drag.moved) { push(); drag.moved = true; } };
   if (drag.pan) { const [px, py] = mpos(e, map); MV.cx = drag.pan[2] - (px - drag.pan[0]) / MV.k; MV.cy = drag.pan[3] + (py - drag.pan[1]) / MV.k; return frame(); }
+  if (drag.span) { const [px, py] = mpos(e, sd), d = drag.span; MV[SV.a ? 'cy' : 'cx'] = d[2] - (px - d[0]) / MV.k; SV.cz = d[3] + (py - d[1]) / MV.k; return frame(); }
+  if (drag.scam) { once(); const [hv, z] = s2v(...mpos(e, sd)), sh = shotAt(T), v = val(sh.s.tr[drag.scam], sh.ts, 'vec').slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0.02, z)); setVal(sh.s.tr[drag.scam], sh.ts, v); return frame(); }
+  if (drag.sobj) {
+    once(); const [hv, z] = s2v(...mpos(e, sd));
+    if (drag.sobj.kind === 'hero') { const hh = hero(drag.sobj.id), v = val(hh.tr.pos, T, 'vec').slice(); v[SV.a] = R3(hv); setVal(hh.tr.pos, T, v); }
+    else { const p = prop(drag.sobj.id), v = val(p.tr.pos, T, 'vec').slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0, z)); setVal(p.tr.pos, T, v); }
+    return frame();
+  }
   if (drag.cam) { once(); const [wx, wy] = s2w(...mpos(e, map)), sh = shotAt(T), cur = val(sh.s.tr[drag.cam], sh.ts, 'vec'); setVal(sh.s.tr[drag.cam], sh.ts, [R3(wx), R3(wy), cur[2]]); return frame(); }
   if (drag.obj) {
     once(); const [wx, wy] = s2w(...mpos(e, map));

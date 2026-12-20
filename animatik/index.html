@@ -12,13 +12,15 @@
   button { cursor:pointer; white-space:nowrap; }
   button:hover { border-color:var(--acc); }
   button.on { background:var(--acc); color:#04252a; border-color:var(--acc); }
-  input[type=number] { width:64px; } input.n3 { width:52px; padding:5px 4px; } input[type=text] { width:100%; }
+  input[type=number] { width:64px; } input.n3 { width:46px; padding:5px 3px; } #side label { min-width:62px; } input[type=text] { width:100%; }
   #app { display:grid; grid-template-rows:auto 1fr 236px; height:100%; }
   #bar { display:flex; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   #bar .sp { flex:1; } #bar b { margin-right:8px; letter-spacing:.04em; }
   #mid { display:grid; grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr) 250px; min-height:0; }
   #mapWrap, #viewWrap { position:relative; min-width:0; min-height:0; border-right:1px solid var(--line); }
-  #map { width:100%; height:100%; display:block; cursor:crosshair; }
+  #mapWrap { display:flex; flex-direction:column; } .pane { position:relative; min-height:0; }
+  #map, #side2 { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; }
+  .tag { position:absolute; right:8px; top:6px; font-size:11px; color:var(--dim); padding:2px 7px; }
   #viewWrap { display:flex; align-items:center; justify-content:center; background:#0b0d0f; }
   #viewBox { position:relative; width:100%; aspect-ratio:16/9; max-height:100%; }
   #view { width:100%; height:100%; display:block; }
@@ -64,7 +66,7 @@
     <input type="file" id="file" accept=".json">
   </div>
   <div id="mid">
-    <div id="mapWrap"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать. Клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать карту. G, R, S — двигать, вращать, размер; B — удалить.</div></div>
+    <div id="mapWrap"><div class="pane" style="flex:1.5"><canvas id="map"></canvas><span class="tag">Сверху</span><div class="hint">Клик по персонажу — выбрать, клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать вид. G, R, S — двигать, вращать, размер; B — удалить.</div></div><div class="pane" style="flex:1;border-top:1px solid var(--line)"><canvas id="side2"></canvas><button id="bAxis" class="tag" title="Сменить сторону обзора">Спереди</button></div></div>
     <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div></div></div>
     <div id="side">
       <h3>Объекты</h3>
