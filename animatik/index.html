@@ -25,6 +25,7 @@
   #viewBox { position:relative; width:100%; aspect-ratio:16/9; max-height:100%; }
   #view { width:100%; height:100%; display:block; }
   #plate { position:absolute; left:0; top:0; right:0; padding:6px 10px; background:rgba(15,15,18,.4); pointer-events:none; }
+  #sub { position:absolute; left:50%; bottom:4%; transform:translateX(-50%); max-width:86%; padding:4px 12px; background:rgba(15,15,18,.6); color:#fff; font-size:16px; text-align:center; white-space:pre-wrap; pointer-events:none; }
   #plate b { display:block; } #plate span { color:#d8dcdf; }
   .hint { position:absolute; left:8px; bottom:6px; color:var(--dim); font-size:11px; pointer-events:none; }
   #side { background:var(--panel); padding:10px; overflow:auto; }
@@ -59,6 +60,8 @@
     <button id="bHero">+ Персонаж</button>
     <button id="bProp">+ Предмет</button>
     <button id="bShot">+ Шот с камерой</button>
+    <button id="bAud" title="Звуковая дорожка: голос, музыка">+ Звук</button>
+    <button id="bSub" title="Реплика внизу кадра с текущего места">+ Титр</button>
     <button id="bDelKey" title="Delete">Удалить ключ</button>
     <button id="bUndo" title="Ctrl+Z">Отменить</button>
     <span class="sp"></span>
@@ -68,11 +71,11 @@
     <button id="bSave">Сохранить</button>
     <label style="color:var(--dim)"><input type="checkbox" id="cPlate" checked> плашка</label>
     <button id="bRec" title="mp4 с плашкой и чистая версия">Рендер</button>
-    <input type="file" id="file" accept=".json">
+    <input type="file" id="file" accept=".json"><input type="file" id="afile" accept="audio/*" style="display:none">
   </div>
   <div id="mid">
     <div id="mapWrap"><div id="vsw"><button data-view="top" class="on" title="Клавиша 1">Сверху</button><button data-view="front" title="Клавиша 2">Спереди</button><button data-view="side" title="Клавиша 3">Сбоку</button></div><div class="pane" id="pTop" style="flex:1"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать, клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать вид. G, R, S — двигать, вращать, размер; B — удалить. 1, 2, 3 — вид сверху, спереди, сбоку.</div></div><div class="pane" id="pSide" style="flex:1;display:none"><canvas id="side2"></canvas><div class="hint">Тяни предмет или камеру — меняется высота и положение вдоль вида. Колесо — масштаб, правая кнопка — двигать вид.</div></div></div>
-    <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div></div></div>
+    <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div><div id="sub"></div></div></div>
     <div id="side">
       <h3>Объекты</h3>
       <ul id="list"></ul>
@@ -82,6 +85,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12210016"></script>
+<script type="module" src="./app.js?v=12210030"></script>
 </body>
 </html>

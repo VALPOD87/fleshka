@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210016';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210030';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -299,6 +299,7 @@ function drawList() {
 }
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 function drawInsp() {
+  if (selClip && (selClip.kind === 'sub' ? SC.subs : SC.audio)[selClip.i]) return drawClipInsp();
   const el = $('insp'), sh = shotAt(T), s = sh.s; let html = '';
   const kb = (n, keys, t) => { const on = isOn(keys); return `<button class="kbtn ${on ? 'on' : ''}" data-sw="${n}" title="Секундомер: анимировать параметр. Пока включён, любое изменение ставит ключ в текущем кадре">⏱</button>` + (on ? `<button class="kbtn ${findKey(keys, t) ? 'on' : ''}" data-key="${n}" title="Поставить или убрать ключ в текущем кадре">◆</button>` : ''); };
   html += `<h3>Шот ${esc(s.id)}</h3>
@@ -466,6 +467,115 @@ function curveUI(ck) {
   };
 }
 
+// ---------- звук и титры ----------
+// В сцене: audio [{ id, name, t, gain, mute, dur }], subs [{ t, d, text }]. Сами звуковые файлы лежат в памяти браузера (IndexedDB).
+const AUD = new Map();              // id -> { buf, peaks }
+let AC = null, selClip = null, LANES = [], playRef = null, playSrc = [], lastPlayT = -1, scrubAt = 0;
+const ac = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open('valpod_animatik', 1); r.onupgradeneeded = () => r.result.createObjectStore('audio'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const idbDo = async (mode, fn) => { const db = await idb(); return new Promise((res, rej) => { const q = fn(db.transaction('audio', mode).objectStore('audio')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); };
+async function decodeAudio(id, blob) {
+  const buf = await ac().decodeAudioData(await blob.arrayBuffer()), n = Math.ceil(buf.duration * 100), peaks = new Float32Array(n), step = buf.sampleRate / 100;
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) { let m = peaks[i]; const e = Math.min(d.length, Math.floor((i + 1) * step)); for (let j = Math.floor(i * step); j < e; j += 4) { const v = Math.abs(d[j]); if (v > m) m = v; } peaks[i] = m; } }
+  AUD.set(id, { buf, peaks }); return buf;
+}
+async function loadAudioAll() { for (const a of SC.audio || []) if (!AUD.has(a.id)) { try { const r = await idbDo('readonly', st => st.get(a.id)); if (r) { await decodeAudio(a.id, r.blob); frame(); } } catch (e) { } } }
+async function pickAudio(forId) {
+  let f = null;
+  if (window.showOpenFilePicker) { try { const [h] = await showOpenFilePicker({ types: [{ description: 'Звук', accept: { 'audio/*': ['.wav', '.mp3', '.m4a', '.aac', '.ogg', '.flac', '.aif', '.aiff'] } }] }); f = await h.getFile(); } catch (e) { return; } }
+  else f = await new Promise(res => { const i = $('afile'); i.onchange = () => { res(i.files[0]); i.value = ''; }; i.click(); });
+  if (!f) return;
+  const id = forId || 'a' + Date.now().toString(36); let buf;
+  try { buf = await decodeAudio(id, f); } catch (e) { return alert('Не удалось прочитать звуковой файл.'); }
+  try { await idbDo('readwrite', st => st.put({ blob: f, name: f.name }, id)); } catch (e) { toast('Звук не сохранился в памяти браузера: после перезагрузки его надо выбрать снова'); }
+  push(); SC.audio = SC.audio || [];
+  const old = SC.audio.find(a => a.id === id);
+  if (old) { old.name = f.name; old.dur = R3(buf.duration); } else SC.audio.push({ id, name: f.name, t: 0, gain: 1, dur: R3(buf.duration) });
+  selClip = { kind: 'aud', i: SC.audio.findIndex(a => a.id === id) }; changed();
+}
+function stopAudio() { for (const s of playSrc) { try { s.stop(); } catch (e) { } } playSrc = []; playRef = null; }
+function startAudio() {
+  stopAudio(); const c = ac(); if (c.state !== 'running') c.resume();
+  playRef = { T0: T, c0: c.currentTime };
+  for (const a of SC.audio || []) {
+    const d = AUD.get(a.id); if (!d || a.mute) continue;
+    const off = T - a.t; if (off >= d.buf.duration) continue;
+    const src = c.createBufferSource(), g = c.createGain(); src.buffer = d.buf; g.gain.value = a.gain === undefined ? 1 : a.gain; src.connect(g); g.connect(c.destination);
+    src.start(c.currentTime + Math.max(0, -off), Math.max(0, off)); playSrc.push(src);
+  }
+}
+function scrubAudio() {
+  if (playing || !(SC.audio || []).length || performance.now() - scrubAt < 70) return; scrubAt = performance.now();
+  const c = ac(); if (c.state !== 'running') c.resume();
+  for (const a of SC.audio) { const d = AUD.get(a.id), off = T - a.t; if (!d || a.mute || off < 0 || off >= d.buf.duration) continue; const src = c.createBufferSource(), g = c.createGain(); src.buffer = d.buf; g.gain.value = a.gain === undefined ? 1 : a.gain; src.connect(g); g.connect(c.destination); src.start(0, off, 0.1); }
+}
+async function mixForRender() {       // сведённый звук и кодек, который умеет этот браузер: AAC, иначе Opus
+  try {
+    if (!window.AudioEncoder) return null; let codec = null;
+    for (const c of ['mp4a.40.2', 'opus']) if ((await AudioEncoder.isConfigSupported({ codec: c, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 })).supported) { codec = c; break; }
+    const m = codec && await mixAudio(); if (m) m.codec = codec; return m || null;
+  } catch (e) { return null; }
+}
+async function mixAudio() {          // сведение всех дорожек для рендера
+  const list = (SC.audio || []).filter(a => AUD.has(a.id) && !a.mute); if (!list.length || !window.OfflineAudioContext) return null;
+  const o = new OfflineAudioContext(2, Math.ceil(total() * 48000), 48000);
+  for (const a of list) { const d = AUD.get(a.id), src = o.createBufferSource(), g = o.createGain(); src.buffer = d.buf; g.gain.value = a.gain === undefined ? 1 : a.gain; src.connect(g); g.connect(o.destination); if (a.t >= 0) src.start(a.t); else src.start(0, -a.t); }
+  return o.startRendering();
+}
+const subAt = t => (SC.subs || []).find(q => t >= q.t - 1e-6 && t < q.t + q.d - 1e-6);
+function wrapText(cx, text, maxW) { const out = []; for (const par of String(text).split('\n')) { let line = ''; for (const w of par.split(' ')) { const t = line ? line + ' ' + w : w; if (line && cx.measureText(t).width > maxW) { out.push(line); line = w; } else line = t; } out.push(line); } return out.slice(0, 3); }
+function drawLanes(y0, W) {          // строки титров и звука под полосой шотов; возвращает высоту первой строки ключей
+  LANES = []; let y = y0;
+  const lane = (kind, h, label, i) => { tx.fillStyle = '#171b1f'; tx.fillRect(LBL - 6, y, W, h); LANES.push({ kind, y, h, label, i }); y += h + 3; };
+  lane('sub', 18, 'Титры');
+  (SC.subs || []).forEach((q, i) => {
+    const x = t2x(q.t), w = Math.max(3, q.d * TV.pps), l = LANES[0], on = selClip && selClip.kind === 'sub' && selClip.i === i;
+    tx.fillStyle = on ? '#27d3e6' : '#4a5560'; tx.fillRect(x, l.y + 1, w - 1, l.h - 2);
+    tx.save(); tx.beginPath(); tx.rect(x, l.y, w - 2, l.h); tx.clip(); tx.fillStyle = on ? '#04252a' : '#e6e9ec'; tx.fillText(q.text.replace(/\n/g, ' '), x + 4, l.y + l.h / 2 + 1); tx.restore();
+  });
+  (SC.audio || []).forEach((a, i) => {
+    lane('aud', 26, a.name.length > 12 ? a.name.slice(0, 11) + '…' : a.name, i);
+    const l = LANES[LANES.length - 1], d = AUD.get(a.id), on = selClip && selClip.kind === 'aud' && selClip.i === i, x0 = t2x(a.t), w = a.dur * TV.pps, mid = l.y + l.h / 2;
+    tx.fillStyle = on ? '#1f4c55' : '#20303a'; tx.fillRect(x0, l.y + 1, w, l.h - 2);
+    if (!d) { tx.fillStyle = '#ffb14a'; tx.fillText('файла нет в этом браузере — кликни дважды, чтобы выбрать', Math.max(x0, LBL) + 6, mid); return; }
+    tx.fillStyle = a.mute ? '#55616b' : (on ? '#27d3e6' : '#6fb7c4');
+    const xa = Math.max(LBL, Math.floor(x0)), xb = Math.min(W, Math.ceil(x0 + w)), g = a.gain === undefined ? 1 : a.gain;
+    for (let x = xa; x < xb; x++) { const i0 = Math.floor((x - x0) / TV.pps * 100), i1 = Math.max(i0 + 1, Math.floor((x + 1 - x0) / TV.pps * 100)); let m = 0; for (let j = i0; j < i1 && j < d.peaks.length; j++) if (d.peaks[j] > m) m = d.peaks[j]; const hh = Math.min(l.h / 2 - 1, m * g * (l.h / 2 - 1)); tx.fillRect(x, mid - hh, 1, Math.max(1, hh * 2)); }
+  });
+  return y + 12;
+}
+function clipHit(px, py) {
+  for (const l of LANES) {
+    if (py < l.y || py > l.y + l.h) continue;
+    if (l.kind === 'sub') { const a = SC.subs || []; for (let i = a.length - 1; i >= 0; i--) { const x0 = t2x(a[i].t), x1 = t2x(a[i].t + a[i].d); if (px >= x0 - 3 && px <= x1 + 3) return { kind: 'sub', i, part: px < x0 + 5 ? 'l' : px > x1 - 5 ? 'r' : 'body' }; } }
+    else { const a = SC.audio[l.i]; if (px >= t2x(a.t) && px <= t2x(a.t + a.dur)) return { kind: 'aud', i: l.i, part: 'body' }; }
+    return { lane: l };
+  }
+  return null;
+}
+function addSub(t) { push(); SC.subs = SC.subs || []; const nx = SC.subs.filter(q => q.t > t).sort((a, b) => a.t - b.t)[0], d = Math.max(0.3, Math.min(2.5, nx ? nx.t - t : 9)); const q = { t: R3(t), d: R3(d), text: 'Реплика' }; SC.subs.push(q); SC.subs.sort((a, b) => a.t - b.t); selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; changed(); setTimeout(() => { const e = $('cText'); if (e) { e.focus(); e.select(); } }, 30); }
+function delClip() { if (!selClip) return; push(); if (selClip.kind === 'sub') SC.subs.splice(selClip.i, 1); else { const a = SC.audio.splice(selClip.i, 1)[0]; if (a) { AUD.delete(a.id); idbDo('readwrite', st => st.delete(a.id)).catch(() => { }); } } selClip = null; changed(); }
+function drawClipInsp() {
+  const el = $('insp'), sub = selClip.kind === 'sub', c = (sub ? SC.subs : SC.audio)[selClip.i];
+  el.innerHTML = sub ? `<h3>Титр</h3><textarea id="cText" rows="3">${esc(c.text)}</textarea>
+<div class="row"><label>Начало</label><input type="number" id="cT" step="0.04" value="${c.t}"> с</div><div class="row"><label>Длина</label><input type="number" id="cD" step="0.04" min="0.2" value="${c.d}"> с</div>
+<div class="row"><button id="cDel">Удалить титр</button></div><div class="dim">На таймлайне: тяни блок, края меняют длину. Двойной клик по пустому месту строки — новый титр.</div>`
+    : `<h3>Звук</h3><div>${esc(c.name)}</div><div class="row"><label>Начало</label><input type="number" id="cT" step="0.04" value="${c.t}"> с</div>
+<div class="row"><label>Громкость</label><input type="range" id="cG" min="0" max="1.5" step="0.05" value="${c.gain === undefined ? 1 : c.gain}" style="flex:1;padding:0"><span id="cGv">${Math.round((c.gain === undefined ? 1 : c.gain) * 100)}%</span></div>
+<div class="row"><label><input type="checkbox" id="cM" ${c.mute ? 'checked' : ''}> заглушить</label></div>
+<div class="row"><button id="cRe">Заменить файл</button><button id="cDel">Удалить дорожку</button></div><div class="dim">Длина ${c.dur} с. Тяни дорожку на таймлайне, чтобы сдвинуть по времени.</div>`;
+  const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
+  on('cText', 'input', e => { c.text = e.target.value; saveLocal(); frame(); });
+  on('cText', 'focus', () => push());
+  on('cT', 'change', e => { push(); c.t = R3(+e.target.value || 0); saveLocal(); frame(); });
+  on('cD', 'change', e => { push(); c.d = R3(Math.max(0.2, +e.target.value || 0.2)); saveLocal(); frame(); });
+  on('cG', 'input', e => { c.gain = +e.target.value; $('cGv').textContent = Math.round(c.gain * 100) + '%'; saveLocal(); if (playing) startAudio(); frame(); });
+  on('cM', 'change', e => { push(); c.mute = e.target.checked; saveLocal(); if (playing) startAudio(); frame(); });
+  on('cRe', 'click', () => pickAudio(c.id));
+  on('cDel', 'click', delClip);
+}
+function layoutTL() { const h = 236 + 24 + 29 * (SC.audio || []).length; if (layoutTL.h !== h) { layoutTL.h = h; $('app').style.gridTemplateRows = `auto 1fr ${h}px`; resize(); } }
+
 // ---------- полоска значков интерполяции у выбранного ключа ----------
 const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ...PRESETS.slice(1, 13).map(([n, e]) => ['вход / выход: ' + n, e]), ['Скачок', 'hold']];
 function applyE(e) {
@@ -511,7 +621,8 @@ function drawTL() {
     tx.save(); tx.beginPath(); tx.rect(Math.max(x, LBL), yS, w - 2, hS); tx.clip(); tx.fillStyle = '#dfe5ea'; tx.fillText(`${s.id}  ${s.plan || ''}`, x + 5, yS + hS / 2); tx.restore();
     a += s.dur;
   });
-  ROWS = []; const o = selObj(); let y = yS + hS + 16;
+  const yK = drawLanes(yS + hS + 4, W); drawTL.yK = yK;
+  ROWS = []; const o = selObj(); let y = yK;
   { const live = new Set(); if (o) for (const n in o.tr) for (const k of o.tr[n]) live.add(k); for (const k of [...multi]) if (!live.has(k)) multi.delete(k); }
   if (o) {
     const rows = [['sum', o.name, null]].concat(TRACKS[o.kind].filter(d => o.tr[d[0]] && o.tr[d[0]].length && (o.own.sw || {})[d[0]]));
@@ -531,7 +642,8 @@ function drawTL() {
     }
   }
   tx.fillStyle = '#14181b'; tx.fillRect(0, yS + hS + 2, LBL - 6, H);
-  if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yS + hS + 18); }
+  for (const l of LANES) { tx.fillStyle = '#8a939c'; tx.fillText(l.label, 8, l.y + l.h / 2 + 1); }
+  if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yK + 2); }
   ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
   if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(39,211,230,.12)'; tx.strokeStyle = '#27d3e6'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
@@ -561,6 +673,7 @@ function frame() {
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
   renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
   const s = st.sh.s;
+  layoutTL(); { const q = $('cPlate').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
   $('plate').innerHTML = `<b>${esc(s.id)} · ${s.dur.toFixed(1)} с · ${esc(s.plan)}</b><span>${esc(s.act)}</span>`;
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
@@ -571,7 +684,9 @@ function resize() {
 }
 let lastTS = 0;
 function tick(ts) {
-  if (playing) { T += Math.min(0.1, (ts - lastTS) / 1000); if (T >= total()) { T = 0; if (rec) stopRec(); else playing = false; $('bPlay').textContent = '▶ Играть'; } frame(); if (rec) recFrame(); }
+  if (playing && (!playRef || Math.abs(T - lastPlayT) > 1e-6)) startAudio();
+  if (!playing && playRef) stopAudio();
+  if (playing) { T = AC && AC.state === 'running' && playRef ? playRef.T0 + AC.currentTime - playRef.c0 : T + Math.min(0.1, (ts - lastTS) / 1000); if (!(AC && AC.state === 'running') && playRef) playRef.T0 = T; lastPlayT = T; if (T >= total()) { T = 0; if (rec) stopRec(); else playing = false; $('bPlay').textContent = '▶ Играть'; } frame(); if (rec) recFrame(); }
   lastTS = ts; requestAnimationFrame(tick);
 }
 
@@ -608,10 +723,15 @@ window.addEventListener('mousemove', e => {
     else { const p = prop(drag.obj.id), q = val(p.tr.pos, T, 'vec'); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); }
     return frame();
   }
+  if (drag.clip) {
+    const [px] = mpos(e, tl), c = drag.clip, dt = (px - c.x0) / TV.pps; if (Math.abs(px - c.x0) < 2 && !drag.moved) return; once();
+    if (c.part === 'body') c.q.t = R3(snap(c.t0 + dt)); else if (c.part === 'r') c.q.d = R3(Math.max(0.2, snap(c.d0 + dt))); else { const t = Math.min(snap(c.t0 + dt), c.t0 + c.d0 - 0.2); c.q.d = R3(c.d0 + c.t0 - t); c.q.t = R3(t); }
+    return frame();
+  }
   if (drag.box) { const [px, py] = mpos(e, tl), [x0, y0] = drag.box; BOX = [Math.min(x0, px), Math.min(y0, py), Math.max(x0, px), Math.max(y0, py)]; return drawTL(); }
   if (drag.tl) {
     const [px] = mpos(e, tl);
-    if (drag.tl === 'scrub') T = snap(clamp(x2t(px), 0, total() - 1 / FPS));
+    if (drag.tl === 'scrub') { T = snap(clamp(x2t(px), 0, total() - 1 / FPS)); scrubAudio(); }
     else if (drag.tl.row) {
       const r = drag.tl.row, o = selObj(), lim = 1e9, lo = o.kind === 'cam' ? -600 : 0, t = clamp(R3(snap(x2t(px) - r.off)), lo, lim); once();
       if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
@@ -634,6 +754,7 @@ window.addEventListener('mouseup', () => {
     if (multi.size === 1 && o) { const k = [...multi][0]; for (const n in o.tr) if (o.tr[n].includes(k)) selKey = { tr: n, i: o.tr[n].indexOf(k) }; }
     drag = null; drawInsp(); return frame();
   }
+  if (drag && drag.clip) { const m = drag.moved, q = drag.clip.q; drag = null; if (m) { if (selClip && selClip.kind === 'sub') { SC.subs.sort((a, b) => a.t - b.t); selClip.i = SC.subs.indexOf(q); } changed(); } return; }
   if (drag && drag.moved) {
     const o = selObj();
     if (o) { const k = drag.tl && drag.tl.row && drag.tl.row.n !== 'sum' && drag.tl.key; for (const n in o.tr) sortT(o.tr[n]); if (k) selKey = { tr: drag.tl.row.n, i: o.tr[drag.tl.row.n].indexOf(k) }; }
@@ -642,8 +763,16 @@ window.addEventListener('mouseup', () => {
   drag = null;
 });
 map.addEventListener('wheel', e => { e.preventDefault(); const [px, py] = mpos(e, map), [wx, wy] = s2w(px, py); MV.k = clamp(MV.k * (e.deltaY < 0 ? 1.15 : 0.87), 12, 400); const [nx, ny] = s2w(px, py); MV.cx += wx - nx; MV.cy += wy - ny; frame(); }, { passive: false });
+tl.addEventListener('dblclick', e => {
+  const [px, py] = mpos(e, tl), c = clipHit(px, py); if (!c) return;
+  if (c.lane && c.lane.kind === 'sub') return addSub(snap(Math.max(0, x2t(px))));
+  if (c.kind === 'aud' && !AUD.has(SC.audio[c.i].id)) pickAudio(SC.audio[c.i].id);
+});
 tl.addEventListener('mousedown', e => {
-  const [px, py] = mpos(e, tl), h = tlHit(px, py);
+  const [px, py] = mpos(e, tl), c = px > LBL - 6 ? clipHit(px, py) : null;
+  if (c && c.kind) { const q = (c.kind === 'sub' ? SC.subs : SC.audio)[c.i]; selClip = { kind: c.kind, i: c.i }; multi.clear(); selKey = null; drag = { clip: { q, part: c.part, x0: px, t0: q.t, d0: q.d }, moved: false }; drawInsp(); return frame(); }
+  if (selClip) { selClip = null; drawInsp(); }
+  const h = tlHit(px, py);
   if (h && h.row) {
     const k = h.row.keys[h.j];
     if (h.row.n === 'sum') { multi.clear(); selKey = { sum: k.t }; }
@@ -660,15 +789,19 @@ tl.addEventListener('mousedown', e => {
     }
     drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]), shot: shotAt(T).s }, moved: false };
   } else if (h) drag = { tl: h, moved: false };
-  else if (py < drawTL.yS + drawTL.hS + 4) { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
+  else if (py < drawTL.yK - 12) { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
   else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
   drawInsp(); frame();
 });
-tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); tl.style.cursor = h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
+tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); const c = clipHit(px, py); tl.style.cursor = c && c.kind ? (c.part === 'body' ? 'grab' : 'ew-resize') : h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
 tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl), t = x2t(px); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) TV.off = Math.max(0, TV.off + (e.deltaX || e.deltaY) / TV.pps); else { TV.pps = clamp(TV.pps * (e.deltaY < 0 ? 1.2 : 0.83), 4, 240); TV.off = Math.max(0, t - (px - LBL) / TV.pps); } frame(); }, { passive: false });
 
+window.addEventListener('mousedown', e => { if (selClip && e.target !== tl && !e.target.closest('#insp')) { selClip = null; drawInsp(); frame(); } }, true);
+$('bAud').onclick = () => pickAudio();
+$('bSub').onclick = () => addSub(snap(T));
+
 // ---------- кнопки ----------
-function setScene(s) { SC = ensureSW(migrate(s)); SC.heroes = SC.heroes || []; SC.props = SC.props || []; SC.statics = SC.statics || []; T = 0; sel = null; selKey = null; lastShot = -1; undo = []; rebuild(); fitTL(); drawInsp(); saveLocal(); frame(); }
+function setScene(s) { SC = ensureSW(migrate(s)); SC.heroes = SC.heroes || []; SC.props = SC.props || []; SC.statics = SC.statics || []; SC.audio = SC.audio || []; SC.subs = SC.subs || []; selClip = null; loadAudioAll(); T = 0; sel = null; selKey = null; lastShot = -1; undo = []; rebuild(); fitTL(); drawInsp(); saveLocal(); frame(); }
 function fitTL() { const w = tl.getBoundingClientRect().width || 1200; TV.pps = Math.max(4, (w - LBL - 20) / total()); TV.off = 0; }
 const uniq = (base, arr) => { let n = base, i = 2; while (arr.some(o => o.id === n)) n = base + ' ' + i++; return n; };
 $('bPlay').onclick = () => { if (!playing && T >= total() - 0.05) T = 0; playing = !playing; $('bPlay').textContent = playing ? '❚❚ Пауза' : '▶ Играть'; };
@@ -685,6 +818,7 @@ function delKey() {
 }
 $('bDelKey').onclick = delKey;
 function delSel() {                  // клавиша B: выбранный ключ, а если ключ не выбран — сам объект
+  if (selClip) return delClip();
   if (selKey || multi.size) return delKey();
   if (!sel || sel.kind === 'cam') return;
   push(); if (sel.kind === 'hero') SC.heroes = SC.heroes.filter(h => h.id !== sel.id); else SC.props = SC.props.filter(p => p.id !== sel.id);
@@ -727,7 +861,7 @@ function modalMove() {
 }
 function modalEnd(ok) { if (!modal) return; modal = null; $('modal').style.display = 'none'; if (!ok) return doUndo(); changed(true); }
 window.addEventListener('mousedown', e => { if (!modal) return; e.stopPropagation(); e.preventDefault(); modalEnd(e.button === 0); }, true);
-function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
+function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; selClip = null; loadAudioAll(); if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
 $('bUndo').onclick = doUndo;
 $('bNew').onclick = () => { if (confirm('Начать новую сцену? Текущая останется только в сохранённом файле.')) { FH = null; fileLabel(''); setScene(demoScene()); } };
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
@@ -762,7 +896,10 @@ window.addEventListener('keydown', e => {
 let rec = null, recCv = null, recCx = null;
 function recFrame() {
   recCx.drawImage(view, 0, 0, 1280, 720);
-  if ($('cPlate').checked) { const s = shotAt(T).s; recCx.fillStyle = 'rgba(15,15,18,.4)'; recCx.fillRect(0, 0, 1280, 76); recCx.fillStyle = '#fff'; recCx.font = 'bold 22px sans-serif'; recCx.fillText(`${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}`, 16, 30); recCx.font = '20px sans-serif'; recCx.fillStyle = '#e6e6e6'; recCx.fillText(s.act || '', 16, 60); }
+  if ($('cPlate').checked) { const s = shotAt(T).s; recCx.fillStyle = 'rgba(15,15,18,.4)'; recCx.fillRect(0, 0, 1280, 76); recCx.fillStyle = '#fff'; recCx.font = 'bold 22px sans-serif'; recCx.fillText(`${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}`, 16, 30); recCx.font = '20px sans-serif'; recCx.fillStyle = '#e6e6e6'; recCx.fillText(s.act || '', 16, 60);
+    const q = subAt(T);
+    if (q) { recCx.font = '30px sans-serif'; recCx.textAlign = 'center'; const ls = wrapText(recCx, q.text, 1100), w = Math.max(...ls.map(l => recCx.measureText(l).width)) + 36, h = ls.length * 38 + 14, y = 700 - h; recCx.fillStyle = 'rgba(15,15,18,.6)'; recCx.fillRect(640 - w / 2, y, w, h); recCx.fillStyle = '#fff'; ls.forEach((l, i) => recCx.fillText(l, 640, y + 36 + i * 38)); recCx.textAlign = 'left'; }
+  }
 }
 function stopRec() { playing = false; rec.stop(); }
 function recLive() {
@@ -776,11 +913,11 @@ function recLive() {
   T = 0; frame(); recFrame(); rec.start(); playing = true; $('bRec').textContent = '■ Стоп'; $('bPlay').textContent = '❚❚ Пауза';
 }
 let rendering = false;
-async function render(plate) {       // каждый кадр ролика по очереди, ровно 24 к/с, 1280×720
+async function render(plate, mix) {       // каждый кадр ролика по очереди, ровно 24 к/с, 1280×720
   const cfg = { codec: 'avc1.640028', width: 1280, height: 720, bitrate: 8e6, framerate: FPS };
   if (!window.VideoEncoder || !(await VideoEncoder.isConfigSupported(cfg)).supported) return null;
   recCv = document.createElement('canvas'); recCv.width = 1280; recCv.height = 720; recCx = recCv.getContext('2d');
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: 1280, height: 720 }, fastStart: 'in-memory' });
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: 1280, height: 720 }, ...(mix ? { audio: { codec: mix.codec === 'opus' ? 'opus' : 'aac', sampleRate: 48000, numberOfChannels: 2 } } : {}), fastStart: 'in-memory' });
   let err = null; const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => err = e }); enc.configure(cfg);
   const N = Math.round(total() * FPS), was = $('cPlate').checked, t0 = T; $('cPlate').checked = plate;
   renderer.setSize(1280, 720, false); renderer.setPixelRatio(1);
@@ -789,6 +926,12 @@ async function render(plate) {       // каждый кадр ролика по 
     const vf = new VideoFrame(recCv, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 48 === 0 }); vf.close();
     if (f % 12 === 0) { $('prog').textContent = `Рендер${plate ? ' с плашкой' : ' чистой версии'}: ${Math.round(f / N * 100)}% · Esc — остановить`; await new Promise(r => setTimeout(r, 0)); }
     while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+  }
+  if (mix && rendering && !err) {
+    const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => err = e }); ae.configure({ codec: mix.codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
+    const L0 = mix.getChannelData(0), R0 = mix.getChannelData(1), n = Math.min(mix.length, Math.round(N / FPS * 48000)), B = 4800;
+    for (let i = 0; i < n && !err; i += B) { const m = Math.min(B, n - i), d = new Float32Array(m * 2); d.set(L0.subarray(i, i + m), 0); d.set(R0.subarray(i, i + m), m); const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: m, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / 48000), data: d }); ae.encode(ad); ad.close(); }
+    await ae.flush(); ae.close();
   }
   const ok = rendering && !err; if (ok) { await enc.flush(); muxer.finalize(); } enc.close();
   $('cPlate').checked = was; T = t0; resize();
@@ -799,7 +942,8 @@ $('bRec').onclick = async () => {
   if (rendering) { rendering = false; return; }
   rendering = true; playing = false; $('prog').style.display = 'flex'; $('bPlay').textContent = '▶ Играть';
   const name = SC.name || 'аниматик'; let fell = false;
-  for (const plate of [true, false]) { const b = await render(plate); if (b === null) { fell = true; break; } if (!b) break; download(b, name + (plate ? '' : '_clean') + '.mp4'); await new Promise(r => setTimeout(r, 400)); }
+  const mix = await mixForRender(); if (!mix && (SC.audio || []).length) toast('Этот браузер не кодирует звук: ролик будет без звука');
+  for (const plate of [true, false]) { const b = await render(plate, mix); if (b === null) { fell = true; break; } if (!b) break; download(b, name + (plate ? '' : '_clean') + '.mp4'); await new Promise(r => setTimeout(r, 400)); }
   rendering = false; $('prog').style.display = 'none'; frame();
   if (fell) recLive();
 };
@@ -809,5 +953,6 @@ let init = null;
 try { init = JSON.parse(localStorage.getItem('valpod_animatik')); } catch (e) { }
 window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
+SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, setView, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
