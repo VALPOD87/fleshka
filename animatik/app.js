@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210031';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12210032';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -675,7 +675,7 @@ function frame() {
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
   renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
   const s = st.sh.s;
-  layoutTL(); { const q = $('cPlate').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
+  layoutTL(); { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
   $('plate').innerHTML = `<b>${esc(s.id)} · ${s.dur.toFixed(1)} с · ${esc(s.plan)}</b><span>${esc(s.act)}</span>`;
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
@@ -881,7 +881,7 @@ $('bOpen').onclick = async () => {
   } catch (e) { if (e && e.name !== 'AbortError') alert('Не удалось прочитать файл сцены.'); }
 };
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const s = JSON.parse(await f.text()); if (!s.shots || !s.shots.length) throw 0; s.name = s.name || f.name.replace(/\.scene\.json$|\.json$/, ''); setScene(s); } catch (err) { alert('Не удалось прочитать файл сцены.'); } e.target.value = ''; };
-$('cPlate').onchange = frame;
+$('cPlate').onchange = frame; $('cSub').onchange = frame;
 window.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (modal) { e.preventDefault(); if (e.code === 'Escape') modalEnd(false); else if (e.code === 'Enter') modalEnd(true); else if ('KeyX KeyY KeyZ'.includes(e.code)) { modal.axis = modal.axis === e.code[3].toLowerCase() ? null : e.code[3].toLowerCase(); modalHint(); modalMove(); } return; }
@@ -899,7 +899,8 @@ window.addEventListener('keydown', e => {
 let rec = null, recCv = null, recCx = null;
 function recFrame() {
   recCx.drawImage(view, 0, 0, 1280, 720);
-  if ($('cPlate').checked) { const s = shotAt(T).s; recCx.fillStyle = 'rgba(15,15,18,.4)'; recCx.fillRect(0, 0, 1280, 76); recCx.fillStyle = '#fff'; recCx.font = 'bold 22px sans-serif'; recCx.fillText(`${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}`, 16, 30); recCx.font = '20px sans-serif'; recCx.fillStyle = '#e6e6e6'; recCx.fillText(s.act || '', 16, 60);
+  if ($('cPlate').checked) { const s = shotAt(T).s; recCx.fillStyle = 'rgba(15,15,18,.4)'; recCx.fillRect(0, 0, 1280, 76); recCx.fillStyle = '#fff'; recCx.font = 'bold 22px sans-serif'; recCx.fillText(`${s.id} · ${s.dur.toFixed(1)} с · ${s.plan || ''}`, 16, 30); recCx.font = '20px sans-serif'; recCx.fillStyle = '#e6e6e6'; recCx.fillText(s.act || '', 16, 60); }
+  if ($('cSub').checked) {
     const q = subAt(T);
     if (q) { recCx.font = '30px sans-serif'; recCx.textAlign = 'center'; const ls = wrapText(recCx, q.text, 1100), w = Math.max(...ls.map(l => recCx.measureText(l).width)) + 36, h = ls.length * 38 + 14, y = 700 - h; recCx.fillStyle = 'rgba(15,15,18,.6)'; recCx.fillRect(640 - w / 2, y, w, h); recCx.fillStyle = '#fff'; ls.forEach((l, i) => recCx.fillText(l, 640, y + 36 + i * 38)); recCx.textAlign = 'left'; }
   }
@@ -922,12 +923,12 @@ async function render(plate, mix) {       // каждый кадр ролика 
   recCv = document.createElement('canvas'); recCv.width = 1280; recCv.height = 720; recCx = recCv.getContext('2d');
   const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: 1280, height: 720 }, ...(mix ? { audio: { codec: mix.codec === 'opus' ? 'opus' : 'aac', sampleRate: 48000, numberOfChannels: 2 } } : {}), fastStart: 'in-memory' });
   let err = null; const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => err = e }); enc.configure(cfg);
-  const N = Math.round(total() * FPS), was = $('cPlate').checked, t0 = T; $('cPlate').checked = plate;
+  const N = Math.round(total() * FPS), was = [$('cPlate').checked, $('cSub').checked], t0 = T; if (!plate) { $('cPlate').checked = false; $('cSub').checked = false; }
   renderer.setSize(1280, 720, false); renderer.setPixelRatio(1);
   for (let f = 0; f < N && rendering && !err; f++) {
     T = f / FPS; apply(T); renderer.render(scene, cam); recFrame();
     const vf = new VideoFrame(recCv, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 48 === 0 }); vf.close();
-    if (f % 12 === 0) { $('prog').textContent = `Рендер${plate ? ' с плашкой' : ' чистой версии'}: ${Math.round(f / N * 100)}% · Esc — остановить`; await new Promise(r => setTimeout(r, 0)); }
+    if (f % 12 === 0) { $('prog').textContent = `Рендер${plate ? ' с титрами' : ' чистой версии'}: ${Math.round(f / N * 100)}% · Esc — остановить`; await new Promise(r => setTimeout(r, 0)); }
     while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
   }
   if (mix && rendering && !err) {
@@ -937,7 +938,7 @@ async function render(plate, mix) {       // каждый кадр ролика 
     await ae.flush(); ae.close();
   }
   const ok = rendering && !err; if (ok) { await enc.flush(); muxer.finalize(); } enc.close();
-  $('cPlate').checked = was; T = t0; resize();
+  $('cPlate').checked = was[0]; $('cSub').checked = was[1]; T = t0; resize();
   return ok ? new Blob([muxer.target.buffer], { type: 'video/mp4' }) : false;
 }
 $('bRec').onclick = async () => {
