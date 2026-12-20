@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -203,7 +203,13 @@ sd.addEventListener('mousedown', e => {
   drawList(); drawInsp(); frame();
 });
 sd.addEventListener('wheel', e => { e.preventDefault(); MV.k = clamp(MV.k * (e.deltaY < 0 ? 1.15 : 0.87), 12, 400); frame(); }, { passive: false });
-$('bAxis').onclick = () => { SV.a = 1 - SV.a; $('bAxis').textContent = SV.a ? 'Сбоку' : 'Спереди'; frame(); };
+let VIEW = 'top';
+function setView(v) {
+  VIEW = v; if (v !== 'top') SV.a = v === 'side' ? 1 : 0;
+  $('pTop').style.display = v === 'top' ? '' : 'none'; $('pSide').style.display = v === 'top' ? 'none' : '';
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v)); resize();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 
 function hit(px, py) {
   const [wx, wy] = s2w(px, py), tol = 12 / MV.k, sh = shotAt(T), c = camState(sh.s, sh.ts);
@@ -337,7 +343,10 @@ function drawInsp() {
   if (ck && ck.def[2] !== 'step') {
     const last = ck.keys.indexOf(ck.k) === ck.keys.length - 1;
     html += `<h3>Кривая ключа · ${ck.def[1]}</h3>` + (last ? '<div class="dim">Это последний ключ параметра — после него движения нет.</div>'
-      : `<canvas id="curve" width="230" height="170"></canvas><div class="row" id="presets">${PRESETS.map(([n], i) => `<button data-preset="${i}" title="${n}"><canvas width="34" height="24" data-thumb="${i}"></canvas></button>`).join('')}</div><div class="dim" id="curveName"></div>`);
+      : `<div class="row"><button data-kt="lin" title="Линейная интерполяция">◆ Линейно</button><button data-kt="bez" title="Безье">⧗ Безье</button><button data-kt="hold" title="Скачок">■ Скачок</button></div>
+<div class="row" id="infRow"><label>Влияние</label>выход <input type="number" class="n3" id="iOut" min="0.1" max="100" step="1">вход <input type="number" class="n3" id="iIn" min="0.1" max="100" step="1">%</div>
+<canvas id="curve" width="230" height="150"></canvas><div class="dim" id="curveName"></div>
+<div id="presets">${PRESETS.map(([n], i) => `<div data-preset="${i}"><canvas width="52" height="28" data-thumb="${i}"></canvas><span>${n}</span></div>`).join('')}</div>`);
   } else if (ck) html += `<h3>Ключ · ${ck.def[1]}</h3><div class="dim">У этого параметра значение меняется скачком.</div>`;
   el.innerHTML = html;
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
@@ -418,12 +427,33 @@ function drawCurve(cv, e, pad, handles) {
   }
   return { w, h, pad };
 }
+function drawSpeed(cv, e) {
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, p = 3; x.clearRect(0, 0, W, H); x.strokeStyle = '#4f8df5'; x.lineWidth = 1.5; x.beginPath();
+  if (e === 'hold') { x.moveTo(p, H - p); x.lineTo(W - p, H - p); x.lineTo(W - p, p); x.stroke(); return; }
+  const n = 80, v = []; for (let i = 0; i < n; i++) v.push((bez(e, (i + 1) / n) - bez(e, i / n)) * n);
+  const lo = Math.min(0, ...v), hi = Math.max(1e-3, ...v);
+  x.moveTo(p, H - p - (0 - lo) / (hi - lo) * (H - 2 * p));
+  v.forEach((q, i) => x.lineTo(p + (i + 0.5) / n * (W - 2 * p), H - p - (q - lo) / (hi - lo) * (H - 2 * p)));
+  x.lineTo(W - p, H - p - (0 - lo) / (hi - lo) * (H - 2 * p)); x.stroke();
+}
 function curveUI(ck) {
-  const cv = $('curve'), get = () => ck.k.e === undefined ? SMOOTH : ck.k.e;
-  const name = () => { const e = get(), p = PRESETS.find(([, q]) => JSON.stringify(q) === JSON.stringify(e)); $('curveName').textContent = p ? p[0] : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', '); };
+  const cv = $('curve'), get = () => ck.k.e === undefined ? SMOOTH : ck.k.e, J = JSON.stringify;
+  const isInf = e => Array.isArray(e) && e[1] === 0 && e[3] === 1 && ktype(e) === 'bez';
+  const name = () => {
+    const e = get(), p = PRESETS.findIndex(([, q]) => J(q) === J(e)), t = ktype(e);
+    $('curveName').textContent = t === 'lin' ? 'Линейно' : t === 'hold' ? 'Скачок' : isInf(e) ? '' : 'Своя кривая: ' + e.map(v => v.toFixed(2)).join(', ');
+    document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', +b.dataset.preset === p));
+    document.querySelectorAll('[data-kt]').forEach(b => b.classList.toggle('on', b.dataset.kt === t));
+    $('infRow').style.display = isInf(e) ? '' : 'none';
+    if (isInf(e)) { $('iOut').value = +(e[0] * 100).toFixed(1); $('iIn').value = +((1 - e[2]) * 100).toFixed(1); }
+  };
   let g = drawCurve(cv, get(), 16, true); name();
-  document.querySelectorAll('[data-thumb]').forEach(c => drawCurve(c, PRESETS[+c.dataset.thumb][1], 3, false));
-  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { push(); const e = PRESETS[+b.dataset.preset][1]; const ks = multi.size > 1 ? [...multi].filter(k => k.v !== undefined && typeof k.v !== 'string') : [ck.k]; for (const k of ks) { if (e === SMOOTH) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; } saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); });
+  document.querySelectorAll('[data-thumb]').forEach(c => drawSpeed(c, PRESETS[+c.dataset.thumb][1]));
+  const setE = e => { push(); const ks = multi.size > 1 ? [...multi].filter(k => k.v !== undefined && typeof k.v !== 'string') : [ck.k]; for (const k of ks) { if (J(e) === J(SMOOTH)) delete k.e; else k.e = Array.isArray(e) ? e.slice() : e; } saveLocal(); g = drawCurve(cv, get(), 16, true); name(); frame(); };
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => setE(PRESETS[+b.dataset.preset][1]));
+  document.querySelectorAll('[data-kt]').forEach(b => b.onclick = () => { const t = b.dataset.kt; if (t === ktype(get())) return; setE(t === 'lin' ? LINEAR : t === 'hold' ? 'hold' : INF(33, 33)); });
+  const inf = () => setE(INF(clamp(+$('iOut').value || 0.1, 0.1, 100), clamp(+$('iIn').value || 0.1, 0.1, 100)));
+  $('iOut').onchange = inf; $('iIn').onchange = inf;
   cv.onmousedown = ev => {
     let e = get(); if (e === 'hold') return; e = e.slice();
     const r = cv.getBoundingClientRect(), pt = m => [(m.clientX - r.left - g.pad) / g.w, (r.bottom - m.clientY - g.pad - g.h * 0.19) / (g.h * 0.62)];
@@ -465,7 +495,9 @@ function drawTL() {
       keys.forEach((k, j) => {
         const x = t2x(k.t + o.off); if (x < LBL - 4) return;
         const on = n !== 'sum' && multi.has(k) || selKey && (n === 'sum' ? selKey.sum !== undefined && Math.abs(selKey.sum - k.t) < 1e-4 : selKey.tr === n && selKey.i === j);
-        diamond(x, y, on, n === 'sum', n !== 'sum' && (kind === 'step' || k.e === 'hold'), Array.isArray(k.e));
+        const kt = q => n === 'sum' ? 'lin' : kind === 'step' ? 'hold' : ktype(q.e === undefined ? SMOOTH : q.e);
+        const tout = j < keys.length - 1 || j === 0 ? kt(k) : kt(keys[j - 1]), tin = j > 0 ? kt(keys[j - 1]) : tout;
+        diamond(x, y, on, n === 'sum', tin, tout);
       });
       ROWS.push({ y, n, keys, off: o.off });
       y += 22;
@@ -476,11 +508,12 @@ function drawTL() {
   ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
   if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(39,211,230,.12)'; tx.strokeStyle = '#27d3e6'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
-  function diamond(x, y, on, sum, hold, custom) {
+  function diamond(x, y, on, sum, tin, tout) {
     const r = sum ? 5 : 6; tx.beginPath();
-    if (hold) tx.rect(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2);
-    else if (custom) tx.arc(x, y, r - 0.5, 0, 7);
-    else { tx.moveTo(x, y - r); tx.lineTo(x + r, y); tx.lineTo(x, y + r); tx.lineTo(x - r, y); tx.closePath(); }
+    for (const [d, t] of [[-1, tin], [1, tout]]) {
+      const P = t === 'hold' ? [[0, -r + 1], [r - 1, -r + 1], [r - 1, r - 1], [0, r - 1]] : t === 'bez' ? [[0, -r], [r - 1, -r], [r * 0.3, 0], [r - 1, r], [0, r]] : [[0, -r], [r, 0], [0, r]];
+      P.forEach(([px, py], i) => i ? tx.lineTo(x + d * px, y + py) : tx.moveTo(x + d * px, y + py)); tx.closePath();
+    }
     tx.fillStyle = on ? '#fff' : (sum ? '#9aa4ad' : '#ffd23c'); tx.fill();
   }
   drawTL.yS = yS; drawTL.hS = hS;
@@ -505,7 +538,7 @@ function frame() {
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
 }
 function resize() {
-  for (const c of [map, sd, tl]) { const r = c.getBoundingClientRect(); c.width = Math.round(r.width * DPR); c.height = Math.round(r.height * DPR); }
+  for (const c of [map, sd, tl]) { const r = c.getBoundingClientRect(); if (!r.width) continue; c.width = Math.round(r.width * DPR); c.height = Math.round(r.height * DPR); }
   const r = $('viewBox').getBoundingClientRect(); renderer.setPixelRatio(DPR); renderer.setSize(r.width, r.height, false); frame();
 }
 let lastTS = 0;
@@ -685,6 +718,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
+  if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setView(['top', 'front', 'side'][+e.code[5] - 1]);
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delKey(); }
   if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') { T = clamp(T + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / FPS), 0, total() - 1 / FPS); frame(); }
@@ -742,4 +776,4 @@ try { init = JSON.parse(localStorage.getItem('valpod_animatik')); } catch (e) { 
 window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, setView, render: async p => { rendering = true; const b = await render(p); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
