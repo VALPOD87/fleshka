@@ -39,7 +39,9 @@ export const HGT = (m, kid) => m === 'sit' ? [0.45, kid ? 0.42 : 0.62] : m === '
 
 // поворот корпуса: ручные ключи + автоповорот по ходу там, где ручных ключей на отрезке движения нет
 export function rotKeys(h) {
-  const pos = h.tr.pos, man = h.tr.rot || [], ev = man.map(k => ({ t: k.t, o: 0, k }));
+  const pos = h.tr.pos, man = h.tr.rot || [];
+  if (man.length === 1 && !(h.sw && h.sw.rot)) return man;          // поворот задан одним значением, без анимации
+  const ev = man.map(k => ({ t: k.t, o: 0, k }));
   for (let i = 0; i + 1 < pos.length; i++) {
     const a = pos[i], b = pos[i + 1], dx = b.v[0] - a.v[0], dy = b.v[1] - a.v[1];
     if (a.e === 'hold' || Math.hypot(dx, dy) < 0.08) continue;
