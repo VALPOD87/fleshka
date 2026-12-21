@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211410';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211430';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -17,11 +17,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const R3 = v => Math.round(v * 1000) / 1000;
 const snap = t => Math.round(t * FPS) / FPS;
 const TRACKS = {
-  hero: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'ang'], ['head', 'Голова', 'ang'], ['pose', 'Поза', 'step']],
+  hero: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'ang'], ['head', 'Голова', 'ang'], ['lookTo', 'Взгляд на', 'step'], ['look', 'Точка взгляда', 'vec'], ['pose', 'Поза', 'step']],
   prop: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'vec'], ['vis', 'Видимость', 'step']],
   cam: [['pos', 'Позиция', 'vec'], ['aim', 'Цель', 'vec'], ['lens', 'Объектив', 'num']],
 };
 
+const HS = (h, t) => heroState(h, t, SC);
 const startOf = s => { let t = 0; for (const q of SC.shots) { if (q === s) break; t += q.dur; } return t; };
 const CS = (s, ts) => camState(s, ts, SC, startOf(s));
 const toRaw = (s, n, ts, w) => { const o = bindOff(s, n, ts, SC, startOf(s)); return w.map((x, i) => R3(x - o[i])); };
@@ -34,7 +35,7 @@ function setBind(s, n, ref) {          // сменить привязку, не 
 // ---------- кадрирование: крупность на героя или предмет, точка сетки 3×3, ракурс ----------
 function subj(ref, t) {
   if (!ref) return null; const i = ref.indexOf(':'), kind = ref.slice(0, i), id = ref.slice(i + 1);
-  if (kind === 'hero') { const h = SC.heroes.find(q => q.id === id), st = h && heroState(h, t); if (!st) return null; return { kind, A: [st.x, st.y, st.eye], face: st.r + st.head, sizes: FR_HERO, hf: k => FR_HERO[k][1] * heroH(h) * 1.12 }; }
+  if (kind === 'hero') { const h = SC.heroes.find(q => q.id === id), st = h && HS(h, t); if (!st) return null; return { kind, A: [st.x, st.y, st.eye], face: st.r + st.head, sizes: FR_HERO, hf: k => FR_HERO[k][1] * heroH(h) * 1.12 }; }
   const p = SC.props.find(q => q.id === id); if (!p) return null; const q = val(p.tr.pos, t, 'vec', [0, 0, 0.8]), z = p.size || [0.3, 0.3, 0.3];
   return { kind, A: q.slice(0, 3), face: 90, sizes: FR_PROP, hf: k => Math.max(z[2], Math.max(z[0], z[1]) * 9 / 16, 0.05) * FR_PROP[Math.min(k, 1)][1] };
 }
@@ -73,14 +74,25 @@ function setAngle(fr, side, hgt) {     // side: градусы от направ
   }
   return frameOn(fr, from);
 }
+const lookMode = h => step(h.tr.lookTo || [], T, 'none');
+function setLook(h, m) {              // на кого смотрит с текущего кадра: none | pt | cam | hero:ИМЯ | prop:ИМЯ
+  h.tr.lookTo = h.tr.lookTo || []; h.tr.look = h.tr.look || []; h.sw = h.sw || {}; h.sw.lookTo = 1; if (h.sw.look === undefined) h.sw.look = 0;
+  if (m === 'pt' && !h.tr.look.length) { const st = HS(h, T) || { x: 0, y: 0, r: 0, head: 0, eye: 1.5 }, a = (st.r + st.head) * Math.PI / 180; h.tr.look.push({ t: 0, v: [R3(st.x + Math.cos(a) * 1.2), R3(st.y + Math.sin(a) * 1.2), R3(st.eye)] }); }
+  if (!h.tr.lookTo.length && T > 0.01 && m !== 'none') h.tr.lookTo.push({ t: 0, v: 'none' });
+  setVal(h.tr.lookTo, T, m, true);
+}
+function turnTo(h, ref) {             // разовый поворот корпуса к объекту или к точке взгляда
+  const st = HS(h, T); if (!st) return false; const q = ref === 'look' ? st.look : ref === 'cam' ? CS(shotAt(T).s, shotAt(T).ts).pos : refPos(SC, ref, T, true); if (!q) return false;
+  if (Math.hypot(q[0] - st.x, q[1] - st.y) < 0.03) return false; setVal(h.tr.rot, T, Math.round(Math.atan2(q[1] - st.y, q[0] - st.x) * 180 / Math.PI)); return true;
+}
 const defFr = ref => ({ ref, gx: 0, gy: ref && ref.startsWith('hero:') ? 1 : 0 });
 function frameHTML(ref, pick) {        // блок «крупность, сетка, ракурс»; pick — показывать список «на кого»
   const s = shotAt(T).s, fr = s.fr && s.fr.ref === ref ? s.fr : defFr(ref), o = ref && subj(ref, T);
   const opt = (v, n, cur) => `<option value="${esc(String(v))}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`;
-  const refs = [...SC.heroes.filter(h => heroState(h, T)).map(h => ['hero:' + h.id, h.id]), ...SC.props.filter(p => step(p.tr.vis, T, 1)).map(p => ['prop:' + p.id, p.id])];
+  const refs = [...SC.heroes.filter(h => HS(h, T)).map(h => ['hero:' + h.id, h.id]), ...SC.props.filter(p => step(p.tr.vis, T, 1)).map(p => ['prop:' + p.id, p.id])];
   let h = pick ? `<div class="row"><label>На кого</label><select id="fRef">${opt('', '— выбери —', ref || '')}${refs.map(([v, n]) => opt(v, n, ref || '')).join('')}</select></div>` : '';
   if (!o) return h + (pick ? '' : '<div class="dim">Сейчас не в кадре.</div>');
-  const others = o.kind === 'hero' ? SC.heroes.filter(q => 'hero:' + q.id !== ref && heroState(q, T)) : [];
+  const others = o.kind === 'hero' ? SC.heroes.filter(q => 'hero:' + q.id !== ref && HS(q, T)) : [];
   h += `<div class="row"><label>Крупность</label><select id="fSize">${opt('', '—', fr.size === null || fr.size === undefined ? '' : fr.size)}${o.sizes.map(([n], i) => opt(i, n, fr.size === null || fr.size === undefined ? '' : fr.size)).join('')}</select>
     <div class="grid9" title="Куда в кадре поставить: трети, центр">${[1, 0, -1].map(gy => [-1, 0, 1].map(gx => `<button data-g="${gx},${gy}" class="${fr.gx === gx && fr.gy === gy ? 'on' : ''}"></button>`).join('')).join('')}</div></div>`;
   if (o.kind === 'hero') h += `<div class="row"><label>Ракурс</label><select id="fSide">${opt('', 'сторона', fr.side === undefined ? '' : fr.side)}${SIDES.map(([n, v]) => opt(v, n, fr.side === undefined ? '' : fr.side)).join('')}${others.map(q => opt('ots:' + q.id, 'Из-за плеча: ' + q.id, fr.side)).join('')}</select>
@@ -154,7 +166,7 @@ function rebuild() {
     const g = new THREE.Group(), w = h.kid ? 0.34 : 0.46, d = h.kid ? 0.3 : 0.34, hs = h.kid ? 0.18 : 0.23;
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), mat(h.color));
     const head = new THREE.Mesh(new THREE.BoxGeometry(hs, hs * 1.1, hs), mat([0.78, 0.74, 0.7]));
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.05), mat([0.6, 0.5, 0.45])); nose.position.x = hs / 2 + 0.03; head.add(nose);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.05), mat([0.6, 0.5, 0.45])); nose.position.x = hs / 2 + 0.03; head.add(nose); head.rotation.order = 'YZX';
     g.add(body, head);
     let badge = null;
     if (h.badge) { badge = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.055, 0.045), mat([0.1, 0.55, 0.35])); g.add(badge); }
@@ -173,10 +185,10 @@ function apply(t) {
     if (s.ckeys) { const p = seg(s.ckeys, t), c = (p && p.a.t <= t ? p.a : s.ckeys[0]).c; m.material.color.setRGB(c[0], c[1], c[2]); }
   }
   for (const h of SC.heroes) {
-    const o = M.heroes[h.id], st = heroState(h, t); o.g.visible = !!st; if (!st) continue;
+    const o = M.heroes[h.id], st = HS(h, t); o.g.visible = !!st; if (!st) continue;
     o.g.position.set(st.x, 0, -st.y); o.g.rotation.y = st.r * Math.PI / 180;
     o.body.scale.y = st.hgt; o.body.position.y = st.base + st.hgt / 2;
-    o.head.position.y = st.base + st.hgt + (h.kid ? 0.11 : 0.14); o.head.rotation.y = st.head * Math.PI / 180;
+    o.head.position.y = st.base + st.hgt + (h.kid ? 0.11 : 0.14); o.head.rotation.y = st.head * Math.PI / 180; o.head.rotation.z = (st.pitch || 0) * Math.PI / 180;
     if (o.badge) o.badge.position.set(0.235, st.base + st.hgt - 0.2, -0.12);
   }
   for (const p of SC.props) { const m = M.props[p.id], q = propState(p, t); m.visible = !!q; if (!q) continue; m.position.copy(V(q)); const r = propRot(p, t).map(d => d * Math.PI / 180); m.rotation.set(r[0], r[2], -r[1], 'YXZ'); }
@@ -226,7 +238,7 @@ function drawMap(st) {
   mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; mx.fill();
   mx.font = `${11 * DPR}px sans-serif`; mx.textAlign = 'center';
   for (const h of SC.heroes) {
-    const s = heroState(h, T); if (!s) continue;
+    const s = HS(h, T); if (!s) continue;
     const [px, py] = w2s(s.x, s.y), r = (h.kid ? 0.17 : 0.23) * MV.k * DPR, a = s.r * Math.PI / 180;
     const isSel = sel && sel.kind === 'hero' && sel.id === h.id;
     if (isSel) {
@@ -235,6 +247,8 @@ function drawMap(st) {
       mx.stroke();
       for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); mx.fillStyle = '#ffd23c'; mx.fillRect(kx - 3 * DPR, ky - 3 * DPR, 6 * DPR, 6 * DPR); }
     }
+    if (isSel && s.look) { const [lx, ly] = w2s(s.look[0], s.look[1]); mx.strokeStyle = 'rgba(255,255,255,.55)'; mx.setLineDash([4 * DPR, 4 * DPR]); mx.beginPath(); mx.moveTo(px, py); mx.lineTo(lx, ly); mx.stroke(); mx.setLineDash([]);
+      if (lookMode(h) === 'pt') { mx.beginPath(); mx.arc(lx, ly, 5 * DPR, 0, 7); mx.fillStyle = '#ffd23c'; mx.fill(); mx.strokeStyle = '#000a'; mx.stroke(); } }
     mx.beginPath(); mx.arc(px, py, r, 0, 7); mx.fillStyle = css(h.color); mx.fill();
     mx.lineWidth = (isSel ? 3 : 1) * DPR; mx.strokeStyle = isSel ? '#fff' : '#0008'; mx.stroke(); mx.lineWidth = 1;
     mx.strokeStyle = '#fff'; mx.beginPath(); mx.moveTo(px, py); mx.lineTo(px + Math.cos(a) * r * 1.5, py - Math.sin(a) * r * 1.5); mx.stroke();
@@ -257,7 +271,7 @@ function drawSide(st) {
   }
   const [, fy] = v2s(0, 0); sx.strokeStyle = '#3a444c'; sx.beginPath(); sx.moveTo(0, fy); sx.lineTo(W, fy); sx.stroke();
   for (const h of SC.heroes) {
-    const s = heroState(h, T); if (!s) continue; const w = h.kid ? 0.34 : 0.46, hs = h.kid ? 0.18 : 0.23, on = sel && sel.kind === 'hero' && sel.id === h.id;
+    const s = HS(h, T); if (!s) continue; const w = h.kid ? 0.34 : 0.46, hs = h.kid ? 0.18 : 0.23, on = sel && sel.kind === 'hero' && sel.id === h.id;
     box([s.x, s.y][a], s.base + s.hgt / 2, w, s.hgt, css(h.color), on ? '#fff' : null); box([s.x, s.y][a], s.base + s.hgt + (h.kid ? 0.11 : 0.14), hs, hs * 1.1, '#c7bdb3');
   }
   for (const p of SC.props) { const q = propState(p, T); if (!q) continue; box(q[a], q[2], Math.max(p.size[a], 0.05), Math.max(p.size[2], 0.05), css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : '#0006'); }
@@ -271,7 +285,7 @@ function sideHit(px, py) {
   if (Math.hypot(hv - c.aim[a], z - c.aim[2]) < tol) return { kind: 'cam', part: 'aim' };
   if (Math.hypot(hv - c.pos[a], z - c.pos[2]) < tol * 1.2) return { kind: 'cam', part: 'pos' };
   for (const p of SC.props) { const q = propState(p, T); if (q && Math.abs(hv - q[a]) < Math.max(0.08, p.size[a] / 2) && Math.abs(z - q[2]) < Math.max(0.08, p.size[2] / 2)) return { kind: 'prop', id: p.id }; }
-  for (const h of SC.heroes) { const s = heroState(h, T); if (s && Math.abs(hv - [s.x, s.y][a]) < 0.25 && z > 0 && z < s.base + s.hgt + 0.3) return { kind: 'hero', id: h.id }; }
+  for (const h of SC.heroes) { const s = HS(h, T); if (s && Math.abs(hv - [s.x, s.y][a]) < 0.25 && z > 0 && z < s.base + s.hgt + 0.3) return { kind: 'hero', id: h.id }; }
   return null;
 }
 sd.addEventListener('contextmenu', e => e.preventDefault());
@@ -298,7 +312,8 @@ function hit(px, py) {
   const [wx, wy] = s2w(px, py), tol = 12 / MV.k, sh = shotAt(T), c = CS(sh.s, sh.ts);
   if (Math.hypot(wx - c.aim[0], wy - c.aim[1]) < tol) return { kind: 'cam', part: 'aim' };
   if (Math.hypot(wx - c.pos[0], wy - c.pos[1]) < tol * 1.2) return { kind: 'cam', part: 'pos' };
-  for (const h of SC.heroes) { const s = heroState(h, T); if (s && Math.hypot(wx - s.x, wy - s.y) < 0.28) return { kind: 'hero', id: h.id }; }
+  if (sel && sel.kind === 'hero') { const h = hero(sel.id), s = h && HS(h, T); if (s && s.look && lookMode(h) === 'pt' && Math.hypot(wx - s.look[0], wy - s.look[1]) < tol) return { kind: 'look', id: h.id }; }
+  for (const h of SC.heroes) { const s = HS(h, T); if (s && Math.hypot(wx - s.x, wy - s.y) < 0.28) return { kind: 'hero', id: h.id }; }
   for (const p of SC.props) { const q = propState(p, T); if (q && Math.abs(wx - q[0]) < Math.max(0.1, p.size[0] / 2) && Math.abs(wy - q[1]) < Math.max(0.1, p.size[1] / 2)) return { kind: 'prop', id: p.id }; }
   return null;
 }
@@ -335,7 +350,7 @@ const findKey = (keys, t) => keys.find(k => Math.abs(k.t - t) < 0.5 / FPS);
 // Правило как в After Effects: у параметра без анимации (0–1 ключ) правится само значение,
 // у анимированного — ставится или меняется ключ в текущем кадре. force — поставить ключ в любом случае.
 // Секундомер ⏱ параметра: o.sw[имя] — включён ли. Пока выключен, у параметра одно значение на весь ролик.
-const STEP = { pose: 1, vis: 1 };
+const STEP = { pose: 1, vis: 1, lookTo: 1 };
 function ensureSW(sc) { for (const o of [...sc.heroes, ...sc.props, ...sc.shots]) { o.sw = o.sw || {}; for (const n in o.tr) if (o.sw[n] === undefined) o.sw[n] = STEP[n] || o.tr[n].length > 1 ? 1 : 0; } return sc; }
 function owner(keys) { for (const o of [...SC.heroes, ...SC.props, ...SC.shots]) for (const n in o.tr) if (o.tr[n] === keys) return [o, n]; return null; }
 const isOn = keys => { const w = owner(keys); return !!(w && w[0].sw && w[0].sw[w[1]]); };
@@ -348,7 +363,7 @@ function setVal(keys, t, v, force) {
 }
 function walk(h, wx, wy) {
   push();
-  const st = heroState(h, T);
+  const st = HS(h, T);
   if (!st) { setVal(h.tr.pose, T, 'stand', true); setVal(h.tr.pos, T, [R3(wx), R3(wy)], true); return changed(); }
   if (st.m !== 'stand') setVal(h.tr.pose, T, 'stand', true);
   const d = Math.hypot(wx - st.x, wy - st.y), t1 = R3(snap(T + Math.max(0.4, d / WALK)));
@@ -403,12 +418,15 @@ function drawInsp() {
       <div class="row"><label>Высота цели</label><input type="number" id="cAZ" step="0.05" value="${R3(c.aim[2])}"></div>
       <div class="row"><label>Объектив, мм</label><input type="number" id="cL" step="1" value="${ln}"></div></details>`;
   } else if (sel && sel.kind === 'hero') {
-    const h = hero(sel.id), st = heroState(h, T);
+    const h = hero(sel.id), st = HS(h, T);
     html += `<h3>${esc(h.id)}</h3>
       <div class="row"><button data-mode="stand" class="${st && st.m === 'stand' ? 'on' : ''}">Стоит</button><button data-mode="sit" class="${st && st.m === 'sit' ? 'on' : ''}">Сидит</button><button data-mode="off" class="${!st ? 'on' : ''}">Нет в кадре</button></div>
       <div class="row"><label>Позиция</label>${kb('pos', h.tr.pos, T)}<span class="dim">двигай на карте</span></div>
       <div class="row"><label>Поворот</label><input type="number" id="hR" step="5" value="${st ? Math.round(st.r) : 0}">${kb('rot', h.tr.rot, T)}${h.tr.rot.length ? '<button id="hAuto" class="kbtn" title="Убрать ключи поворота: персонаж сам поворачивается по ходу">авто</button>' : '<span class="dim">авто по ходу</span>'}</div>
-      <div class="row"><label>Голова</label><input type="number" id="hH" step="5" value="${st ? Math.round(st.head) : 0}">${kb('head', h.tr.head, T)}</div>
+      <div class="row"><label>Взгляд</label>${(() => { const m = lookMode(h), o = (v, n) => `<option value="${esc(v)}" ${v === m ? 'selected' : ''}>${esc(n)}</option>`; return `<select id="hLook">${o('none', 'прямо')}${o('pt', 'в точку')}${o('cam', 'в камеру')}${SC.heroes.filter(q => q !== h).map(q => o('hero:' + q.id, 'на: ' + q.id)).join('')}${SC.props.map(q => o('prop:' + q.id, 'на: ' + q.id)).join('')}</select>` + (m === 'pt' ? kb('look', h.tr.look, T) : ''); })()}</div>
+      ${lookMode(h) === 'pt' ? `<div class="row"><label>Высота взгляда</label><input type="number" id="hLZ" step="0.05" value="${R3(val(h.tr.look, T, 'vec', [0, 0, 1.5])[2])}"><span class="dim">точку тяни на карте</span></div>` : ''}
+      ${lookMode(h) === 'none' ? `<div class="row"><label>Голова, °</label><input type="number" id="hH" step="5" value="${st ? Math.round(st.head) : 0}">${kb('head', h.tr.head, T)}</div>` : ''}
+      <div class="row"><label>Корпус</label><select id="hTurn"><option value="">развернуть к…</option>${st && st.look ? '<option value="look">туда, куда смотрит</option>' : ''}<option value="cam">к камере</option>${SC.heroes.filter(q => q !== h).map(q => `<option value="hero:${esc(q.id)}">к: ${esc(q.id)}</option>`).join('')}${SC.props.map(q => `<option value="prop:${esc(q.id)}">к: ${esc(q.id)}</option>`).join('')}</select></div>
       <div class="row"><label>Цвет</label><input type="color" id="hC" value="#${h.color.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}"><label style="min-width:0">Рост, м</label><input type="number" id="hHt" step="0.05" min="0.5" max="2.3" value="${R3(heroH(h))}" style="width:64px"></div>
       <h3>Камера на героя</h3>${frameHTML('hero:' + h.id, false)}
       <div class="row"><button id="hDel">Удалить персонажа</button></div>`;
@@ -463,7 +481,7 @@ function drawInsp() {
   el.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {        // ⏱ включить или выключить анимацию параметра
     push(); const o = selObj(), n = b.dataset.sw, t = T - o.off, def = TRACKS[o.kind].find(d => d[0] === n); o.own.sw = o.own.sw || {};
     if (o.tr[n] === undefined) o.tr[n] = [];
-    const cur = n === 'rot' && o.kind === 'hero' ? (heroState(o.o, T) || { r: 0 }).r : val(o.tr[n], t, def[2], n === 'head' ? 0 : n === 'rot' ? [0, 0, 0] : undefined);
+    const cur = n === 'rot' && o.kind === 'hero' ? (HS(o.o, T) || { r: 0 }).r : val(o.tr[n], t, def[2], n === 'head' ? 0 : n === 'rot' ? [0, 0, 0] : undefined);
     const v = Array.isArray(cur) ? cur.map(R3) : Math.round(cur);
     if (o.own.sw[n]) { o.own.sw[n] = 0; o.tr[n].length = 0; o.tr[n].push({ t: 0, v }); selKey = null; }
     else { o.own.sw[n] = 1; if (o.tr[n].length === 1) o.tr[n][0].t = R3(snap(t)); else setVal(o.tr[n], t, v, true); selKey = { tr: n, i: o.tr[n].indexOf(findKey(o.tr[n], t)) }; }
@@ -473,12 +491,15 @@ function drawInsp() {
   el.querySelectorAll('[data-key]').forEach(b => b.onclick = () => {       // ◆ поставить или убрать ключ в текущем кадре
     push(); const o = selObj(), n = b.dataset.key, keys = o.tr[n], t = T - o.off, ex = findKey(keys, t), def = TRACKS[o.kind].find(d => d[0] === n);
     if (ex) { if (keys.length > 1 || (o.kind === 'hero' && n !== 'pos')) { keys.splice(keys.indexOf(ex), 1); selKey = null; } }
-    else { const v = n === 'rot' ? heroState(o.o, T).r : val(keys, t, def[2], n === 'head' ? 0 : undefined); setVal(keys, t, Array.isArray(v) ? v.map(R3) : Math.round(v), true); selKey = { tr: n, i: keys.indexOf(findKey(keys, t)) }; }
+    else { const v = n === 'rot' ? HS(o.o, T).r : val(keys, t, def[2], n === 'head' ? 0 : undefined); setVal(keys, t, Array.isArray(v) ? v.map(R3) : Math.round(v), true); selKey = { tr: n, i: keys.indexOf(findKey(keys, t)) }; }
     changed();
   });
   on('hR', 'change', e => { push(); setVal(hero(sel.id).tr.rot, T, +e.target.value); changed(); });
   on('hH', 'change', e => { push(); setVal(hero(sel.id).tr.head, T, +e.target.value); changed(); });
   on('hC', 'change', e => { push(); const v = e.target.value; hero(sel.id).color = [1, 3, 5].map(i => R3(parseInt(v.substr(i, 2), 16) / 255)); changed(true); });
+  on('hLook', 'change', e => { push(); setLook(hero(sel.id), e.target.value); changed(); });
+  on('hLZ', 'change', e => { push(); const h = hero(sel.id), v = val(h.tr.look, T, 'vec', [0, 0, 1.5]).slice(); v[2] = R3(+e.target.value || 0); setVal(h.tr.look, T, v); changed(); });
+  on('hTurn', 'change', e => { if (!e.target.value) return; push(); if (turnTo(hero(sel.id), e.target.value) === false) undo.pop(); changed(); });
   on('hHt', 'change', e => { push(); const h = hero(sel.id), v = clamp(+e.target.value || 1.68, 0.5, 2.3); h.h = R3(v); h.kid = v < 1.4; changed(true); });
   on('hDel', 'click', () => { push(); SC.heroes = SC.heroes.filter(h => h.id !== sel.id); sel = null; selKey = null; changed(true); });
   el.querySelectorAll('[data-pp]').forEach(b => b.onchange = () => { push(); const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [MV.cx, MV.cy, 0.8]).slice(); q[+b.dataset.pp] = +b.value; setVal(p.tr.pos, T, q); changed(); });
@@ -800,6 +821,7 @@ map.addEventListener('mousedown', e => {
   if (e.button !== 0) { drag = { pan: [px, py, MV.cx, MV.cy] }; return; }
   const h = hit(px, py);
   if (h && h.kind === 'cam') { sel = { kind: 'cam' }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
+  else if (h && h.kind === 'look') drag = { look: h.id, moved: false };
   else if (h) { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { obj: h, moved: false }; drawList(); drawInsp(); }
   else if (sel && sel.kind === 'hero') { const [wx, wy] = s2w(px, py); walk(hero(sel.id), wx, wy); }
   else if (sel && sel.kind === 'prop') { const [wx, wy] = s2w(px, py); push(); const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [0, 0, 0.8]); if (!step(p.tr.vis, T, 1)) setVal(p.tr.vis, T, 1, true); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); changed(); }
@@ -817,6 +839,7 @@ window.addEventListener('mousemove', e => {
     else { const p = prop(drag.sobj.id), v = val(p.tr.pos, T, 'vec').slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0, z)); setVal(p.tr.pos, T, v); }
     return frame();
   }
+  if (drag.look) { once(); const [wx, wy] = s2w(...mpos(e, map)), h = hero(drag.look), cur = val(h.tr.look, T, 'vec', [0, 0, 1.5]); setVal(h.tr.look, T, [R3(wx), R3(wy), cur[2]]); return frame(); }
   if (drag.cam) { once(); const [wx, wy] = s2w(...mpos(e, map)), sh = shotAt(T), cur = CS(sh.s, sh.ts)[drag.cam]; camPut(sh.s, drag.cam, sh.ts, [R3(wx), R3(wy), cur[2]]); return frame(); }
   if (drag.obj) {
     once(); const [wx, wy] = s2w(...mpos(e, map));
@@ -937,7 +960,7 @@ function modalStart(type) {
   modal = { type, axis: null, start: mouse.slice(), kind: o.kind,
     pos: o.kind === 'hero' ? val(o.tr.pos, T, 'vec', [0, 0]).slice() : o.kind === 'prop' ? val(o.tr.pos, T, 'vec', [0, 0, 0.8]).slice() : CS(sh.s, sh.ts).pos.slice(),
     aim: o.kind === 'cam' ? CS(sh.s, sh.ts).aim.slice() : null,
-    rot: o.kind === 'hero' ? heroState(o.o, T) && heroState(o.o, T).r || 0 : o.kind === 'prop' ? propRot(o.o, T).slice() : null,
+    rot: o.kind === 'hero' ? HS(o.o, T) && HS(o.o, T).r || 0 : o.kind === 'prop' ? propRot(o.o, T).slice() : null,
     size: o.kind === 'prop' ? o.o.size.slice() : null };
   modalHint();
 }
@@ -1060,4 +1083,4 @@ window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };

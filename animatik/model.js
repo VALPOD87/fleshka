@@ -79,13 +79,30 @@ export function rotKeys(h) {
   }
   return out;
 }
-export function heroState(h, t) {
+const wrap180 = x => ((x % 360) + 540) % 360 - 180;
+function camAt(sc, t) { let t0 = 0; for (let i = 0; i < sc.shots.length; i++) { const q = sc.shots[i]; if (t < t0 + q.dur - 1e-9 || i === sc.shots.length - 1) return camState(q, t - t0, sc, t0).pos; t0 += q.dur; } return null; }
+// sc нужен только для взгляда: без него голова берётся из старой дорожки «Голова»
+export function heroState(h, t, sc) {
   const pose = step(h.tr.pose, t, 'stand'); if (pose === 'off') return null;
   const p = val(h.tr.pos, t, 'vec', [0, 0]);
-  const sc = hsc(h); let [base, hgt] = HGT(pose, h.kid, sc);
+  const hk = hsc(h); let [base, hgt] = HGT(pose, h.kid, hk);
   const nx = (h.tr.pose || []).find(k => k.t > t + 1e-6);       // плавно садится и встаёт за 0,45 с до ключа позы
-  if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid, sc); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
-  return { x: p[0], y: p[1], r: val(rotKeys(h), t, 'ang', 0), head: val(h.tr.head, t, 'ang', 0), base, hgt, m: pose, eye: base + hgt + (h.kid ? 0.11 : 0.14), top: base + hgt + (h.kid ? 0.21 : 0.27) };
+  if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid, hk); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
+  const r = val(rotKeys(h), t, 'ang', 0), eyeZ = base + hgt + (h.kid ? 0.11 : 0.14); let head = val(h.tr.head, t, 'ang', 0), pitch = 0, look = null;
+  const lk = h.tr.lookTo;
+  if (sc && lk && lk.length) {          // взгляд: ключи «на кого», голова поворачивается за 0,4 с после ключа
+    const dirOf = m => {
+      const q = !m || m === 'none' ? null : m === 'pt' ? val(h.tr.look, t, 'vec', null) : m === 'cam' ? camAt(sc, t) : refPos(sc, m, t, true);
+      if (!q) return [r + val(h.tr.head, t, 'ang', 0), 0, null];
+      const dx = q[0] - p[0], dy = q[1] - p[1], dz = (q[2] === undefined ? eyeZ : q[2]) - eyeZ, dh = Math.hypot(dx, dy);
+      return dh < 0.03 ? [r, 0, q] : [Math.atan2(dy, dx) * 180 / Math.PI, Math.atan2(dz, dh) * 180 / Math.PI, q];
+    };
+    let i = -1; for (let j = 0; j < lk.length; j++) if (lk[j].t <= t + 1e-6) i = j;
+    let [ya, pi, q] = dirOf(i < 0 ? 'none' : lk[i].v); look = q;
+    if (i >= 0 && t - lk[i].t < 0.4) { const u = bez(SMOOTH, Math.max(0, (t - lk[i].t) / 0.4)), [y0, p0] = dirOf(i > 0 ? lk[i - 1].v : 'none'); ya = y0 + wrap180(ya - y0) * u; pi = p0 + (pi - p0) * u; }
+    head = Math.max(-80, Math.min(80, wrap180(ya - r))); pitch = Math.max(-50, Math.min(50, pi));
+  }
+  return { x: p[0], y: p[1], r, head, pitch, look, base, hgt, m: pose, eye: base + hgt + (h.kid ? 0.11 : 0.14), top: base + hgt + (h.kid ? 0.21 : 0.27) };
 }
 export function propState(p, t) {
   if (!step(p.tr.vis, t, 1)) return null;
