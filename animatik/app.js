@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211430';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211438';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -722,6 +722,9 @@ const LBL = 96;                       // ширина колонки с назв
 const t2x = t => LBL + (t - TV.off) * TV.pps, x2t = px => (px - LBL) / TV.pps + TV.off;
 function drawTL() {
   const W = tl.width / DPR, H = tl.height / DPR; tx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  { const vis = Math.max(1, (W - LBL) / TV.pps);          // сколько секунд видно
+    if (playing) TV.off = T - vis / 2;                     // при проигрывании плейхед держится по центру
+    TV.off = clamp(TV.off, 0, Math.max(0, total() - vis * 0.25)); }      // таймлайн нельзя увести за край
   tx.fillStyle = '#14181b'; tx.fillRect(0, 0, W, H); tx.font = '11px sans-serif'; tx.textBaseline = 'middle'; tx.textAlign = 'left';
   const yS = 18, hS = 22;
   tx.fillStyle = '#6f7a84';
@@ -924,6 +927,7 @@ tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl)
 
 window.addEventListener('mousedown', e => { if (selClip && e.target !== tl && !e.target.closest('#insp')) { selClip = null; drawInsp(); frame(); } }, true);
 $('bAud').onclick = () => pickAudio();
+$('bFit').onclick = () => { fitTL(); frame(); };
 $('bSub').onclick = () => addSub(snap(T));
 
 // ---------- кнопки ----------
@@ -1013,6 +1017,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
+  if (e.code === 'Backslash') { fitTL(); return frame(); }
   if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setView(['top', 'front', 'side'][+e.code[5] - 1]);
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delKey(); }
