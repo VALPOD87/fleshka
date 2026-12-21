@@ -55,7 +55,9 @@ function herm(keys, s, kind) {
   return Array.isArray(a.v) ? out : out[0];
 }
 export const step = (keys, t, dflt) => { const s = seg(keys, t); return s ? (s.a.t <= t + 1e-6 ? s.a.v : dflt) : dflt; };
-export const HGT = (m, kid) => m === 'sit' ? [0.45, kid ? 0.42 : 0.62] : m === 'lap' ? [0.62, 0.42] : [0, kid ? 0.95 : 1.42];
+export const HGT = (m, kid, sc = 1) => m === 'sit' ? [0.45, (kid ? 0.42 : 0.62) * sc] : m === 'lap' ? [0.62, 0.42 * sc] : [0, (kid ? 0.95 : 1.42) * sc];
+export const heroH = h => h.h || (h.kid ? 1.15 : 1.68);                      // рост стоя, м
+const hsc = h => h.h ? h.h / (h.kid ? 1.15 : 1.68) : 1;
 
 // поворот корпуса: ручные ключи + автоповорот по ходу там, где ручных ключей на отрезке движения нет
 export function rotKeys(h) {
@@ -80,18 +82,27 @@ export function rotKeys(h) {
 export function heroState(h, t) {
   const pose = step(h.tr.pose, t, 'stand'); if (pose === 'off') return null;
   const p = val(h.tr.pos, t, 'vec', [0, 0]);
-  let [base, hgt] = HGT(pose, h.kid);
+  const sc = hsc(h); let [base, hgt] = HGT(pose, h.kid, sc);
   const nx = (h.tr.pose || []).find(k => k.t > t + 1e-6);       // плавно садится и встаёт за 0,45 с до ключа позы
-  if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
-  return { x: p[0], y: p[1], r: val(rotKeys(h), t, 'ang', 0), head: val(h.tr.head, t, 'ang', 0), base, hgt, m: pose };
+  if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid, sc); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
+  return { x: p[0], y: p[1], r: val(rotKeys(h), t, 'ang', 0), head: val(h.tr.head, t, 'ang', 0), base, hgt, m: pose, eye: base + hgt + (h.kid ? 0.11 : 0.14), top: base + hgt + (h.kid ? 0.21 : 0.27) };
 }
 export function propState(p, t) {
   if (!step(p.tr.vis, t, 1)) return null;
   return val(p.tr.pos, t, 'vec', null);
 }
 export const propRot = (p, t) => val(p.tr.rot, t, 'vec', [0, 0, 0]);
-export function camState(s, ts) {
-  return { pos: val(s.tr.pos, ts, 'vec'), aim: val(s.tr.aim, ts, 'vec'), lens: val(s.tr.lens, ts, 'num') };
+// привязка: 'hero:ИМЯ' или 'prop:ИМЯ' -> точка в мире (у героя для цели берутся глаза, для позиции — пол под ним)
+export function refPos(sc, ref, t, eye) {
+  if (!ref || !sc) return null; const i = ref.indexOf(':'), kind = ref.slice(0, i), id = ref.slice(i + 1);
+  if (kind === 'hero') { const h = sc.heroes.find(q => q.id === id); if (!h) return null; const st = heroState(h, t); if (st) return [st.x, st.y, eye ? st.eye : 0]; const p = val(h.tr.pos, t, 'vec', [0, 0]); return [p[0], p[1], eye ? heroH(h) - 0.12 : 0]; }
+  const p = sc.props.find(q => q.id === id); return p ? val(p.tr.pos, t, 'vec', [0, 0, 0.8]).slice(0, 3) : null;
+}
+export const bindOff = (s, n, ts, sc, t0) => (s.bind && s.bind[n] && refPos(sc, s.bind[n], (t0 || 0) + ts, n === 'aim')) || [0, 0, 0];
+// камера шота в мире: ключи хранят либо точку, либо смещение от объекта, к которому привязаны
+export function camState(s, ts, sc, t0) {
+  const add = n => { const v = val(s.tr[n], ts, 'vec'), o = bindOff(s, n, ts, sc, t0); return v.map((x, i) => x + o[i]); };
+  return { pos: add('pos'), aim: add('aim'), lens: val(s.tr.lens, ts, 'num') };
 }
 export function staticPos(keys, t, fallback) {      // анимация декораций из старого формата (дверь, стул)
   const s = seg(keys, t); if (!s || !s.a) return fallback;

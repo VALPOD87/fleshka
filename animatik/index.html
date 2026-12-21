@@ -47,6 +47,10 @@
   #vsw { position:absolute; right:8px; top:6px; z-index:2; display:flex; gap:4px; } #vsw button { padding:3px 9px; font-size:12px; }
   #kbar { position:fixed; display:none; gap:3px; padding:3px; background:#232930; border:1px solid var(--line); border-radius:6px; z-index:4; box-shadow:0 4px 14px rgba(0,0,0,.5); }
   #kbar canvas { width:26px; height:22px; background:#14181b; border:1px solid #3a424a; border-radius:3px; cursor:pointer; display:block; } #kbar canvas:hover { border-color:var(--acc); } #kbar canvas.on { border-color:#fff; }
+  select { background:#1c2227; color:var(--fg, #e6e9ec); border:1px solid var(--line); border-radius:4px; padding:3px 4px; font:inherit; }
+  .grid9 { display:grid; grid-template-columns:repeat(3,16px); grid-template-rows:repeat(3,11px); gap:2px; padding:2px; border:1px solid var(--line); border-radius:3px; }
+  .grid9 button { padding:0; min-width:0; border-radius:2px; border:0; background:#2c343b; } .grid9 button:hover { background:#4a5560; } .grid9 button.on { background:var(--acc); }
+  #insp .row select { flex:1 1 80px; min-width:0; max-width:170px; } details summary { cursor:pointer; margin:4px 0; }
   #modal { position:fixed; left:50%; top:54px; transform:translateX(-50%); background:#04252a; color:#bff4fb; border:1px solid var(--acc); border-radius:8px; padding:6px 12px; display:none; z-index:5; }
   #prog { position:fixed; inset:0; background:rgba(8,10,12,.82); display:none; align-items:center; justify-content:center; z-index:9; font-size:15px; }
 </style>
@@ -70,7 +74,7 @@
     <button id="bOpen">Открыть</button>
     <button id="bSave">Сохранить</button>
     <input type="checkbox" id="cSub" checked style="display:none">
-    <label style="color:var(--dim)" title="Полоса сверху: номер шота, крупность, действие"><input type="checkbox" id="cPlate"> плашка шота</label>
+    <input type="checkbox" id="cPlate" style="display:none">
     <button id="bRec" title="Два mp4: с титрами и чистый">Рендер</button>
     <input type="file" id="file" accept=".json"><input type="file" id="afile" accept="audio/*" style="display:none">
   </div>
@@ -86,6 +90,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12210041"></script>
+<script type="module" src="./app.js?v=12211410"></script>
 </body>
 </html>
