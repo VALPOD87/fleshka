@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211527';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211530';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -695,12 +695,22 @@ function clipHit(px, py) {
   return null;
 }
 function addSub(t) { push(); SC.subs = SC.subs || []; const nx = SC.subs.filter(q => q.t > t).sort((a, b) => a.t - b.t)[0], d = Math.max(0.3, Math.min(2.5, nx ? nx.t - t : 9)); const q = { t: R3(t), d: R3(d), text: 'Реплика' }; SC.subs.push(q); SC.subs.sort((a, b) => a.t - b.t); selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; changed(); setTimeout(() => { const e = $('cText'); if (e) { e.focus(); e.select(); } }, 30); }
+function splitSub() {                 // разрезать титр: время — по плейхеду, текст — по курсору в поле
+  if (!selClip || selClip.kind !== 'sub') return; const q = SC.subs[selClip.i], ta = $('cText'); if (!q) return;
+  let t = T > q.t + 0.15 && T < q.t + q.d - 0.15 ? R3(snap(T)) : R3(snap(q.t + q.d / 2)); if (q.d < 0.4) return toast('Титр слишком короткий, чтобы резать');
+  const txt = q.text, pre = (txt.match(/^[A-ZА-ЯЁ0-9_ ]{1,24}:\s*/) || [''])[0];
+  let c = ta && ta.selectionStart > pre.length && ta.selectionStart < txt.length ? ta.selectionStart : -1;
+  if (c < 0) { const want = pre.length + (txt.length - pre.length) * (t - q.t) / q.d; let best = -1; for (let i = pre.length + 1; i < txt.length; i++) if (/\s/.test(txt[i]) && (best < 0 || Math.abs(i - want) < Math.abs(best - want))) best = i; c = best; }
+  if (c < 0) return toast('В титре одно слово, резать нечего');
+  push(); const a = txt.slice(0, c).trim(), b = pre + txt.slice(c).trim(), nq = { t, d: R3(q.t + q.d - t), text: b };
+  q.text = a; q.d = R3(t - q.t); SC.subs.push(nq); SC.subs.sort((x, y) => x.t - y.t); selClip = { kind: 'sub', i: SC.subs.indexOf(nq) }; changed();
+}
 function delClip() { if (!selClip) return; push(); if (selClip.kind === 'sub') SC.subs.splice(selClip.i, 1); else { const a = SC.audio.splice(selClip.i, 1)[0]; if (a) { AUD.delete(a.id); idbDo('readwrite', st => st.delete(a.id)).catch(() => { }); } } selClip = null; changed(); }
 function drawClipInsp() {
   const el = $('insp'), sub = selClip.kind === 'sub', c = (sub ? SC.subs : SC.audio)[selClip.i];
   el.innerHTML = sub ? `<h3>Титр</h3><textarea id="cText" rows="3">${esc(c.text)}</textarea>
 <div class="row"><label>Начало</label><input type="number" id="cT" step="0.04" value="${c.t}"> с</div><div class="row"><label>Длина</label><input type="number" id="cD" step="0.04" min="0.2" value="${c.d}"> с</div>
-<div class="row"><button id="cDel">Удалить титр</button></div><div class="dim">На таймлайне: тяни блок, края меняют длину. Двойной клик по пустому месту строки — новый титр.</div>`
+<div class="row"><button id="cSplit" title="Время режется по плейхеду, текст — там, где стоит курсор в поле">Разрезать на два</button><button id="cDel">Удалить титр</button></div><div class="dim">Разрезать: поставь плейхед туда, где нужна граница, и курсор в тексте туда, где кончается первая часть. На таймлайне: тяни блок, края меняют длину. Двойной клик по пустому месту строки — новый титр.</div>`
     : `<h3>Звук</h3><div>${esc(c.name)}</div><div class="row"><label>Начало</label><input type="number" id="cT" step="0.04" value="${c.t}"> с</div>
 <div class="row"><label>Громкость</label><input type="range" id="cG" min="0" max="1.5" step="0.05" value="${c.gain === undefined ? 1 : c.gain}" style="flex:1;padding:0"><span id="cGv">${Math.round((c.gain === undefined ? 1 : c.gain) * 100)}%</span></div>
 <div class="row"><label><input type="checkbox" id="cM" ${c.mute ? 'checked' : ''}> заглушить</label></div>
@@ -714,6 +724,8 @@ function drawClipInsp() {
   on('cM', 'change', e => { push(); c.mute = e.target.checked; saveLocal(); if (playing) startAudio(); frame(); });
   on('cRe', 'click', () => pickAudio(c.id));
   on('cDel', 'click', delClip);
+  on('cSplit', 'mousedown', e => e.preventDefault());       // чтобы курсор в тексте не терялся
+  on('cSplit', 'click', splitSub);
 }
 let LAY = { map: 0, side: 250, tl: 236 }; try { Object.assign(LAY, JSON.parse(localStorage.getItem('anim_layout') || '{}')); } catch (e) { }
 function layoutTL() { const h = LAY.tl + 24 + 29 * (SC.audio || []).length, key = h + '/' + LAY.map + '/' + LAY.side; if (layoutTL.h !== key) { layoutTL.h = key; $('app').style.gridTemplateRows = `auto 1fr 5px ${h}px`; $('mid').style.gridTemplateColumns = `${LAY.map ? LAY.map + 'px' : 'minmax(280px,1fr)'} 5px minmax(240px,${LAY.map ? '1fr' : '1.25fr'}) 5px ${LAY.side}px`; resize(); } }
@@ -1176,4 +1188,4 @@ window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
