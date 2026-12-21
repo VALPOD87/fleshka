@@ -48,8 +48,12 @@
   #kbar { position:fixed; display:none; gap:3px; padding:3px; background:#232930; border:1px solid var(--line); border-radius:6px; z-index:4; box-shadow:0 4px 14px rgba(0,0,0,.5); }
   #kbar canvas { width:26px; height:22px; background:#14181b; border:1px solid #3a424a; border-radius:3px; cursor:pointer; display:block; } #kbar canvas:hover { border-color:var(--acc); } #kbar canvas.on { border-color:#fff; }
   select { background:#1c2227; color:var(--fg, #e6e9ec); border:1px solid var(--line); border-radius:4px; padding:3px 4px; font:inherit; }
-  .grid9 { display:grid; grid-template-columns:repeat(3,16px); grid-template-rows:repeat(3,11px); gap:2px; padding:2px; border:1px solid var(--line); border-radius:3px; }
-  .grid9 button { padding:0; min-width:0; border-radius:2px; border:0; background:#2c343b; } .grid9 button:hover { background:#4a5560; } .grid9 button.on { background:var(--acc); }
+  .gridf { position:relative; width:96px; height:54px; flex:none; border:1px solid #55616b; border-radius:3px; background:
+    linear-gradient(#55616b,#55616b) 33.33% 0/1px 100% no-repeat, linear-gradient(#55616b,#55616b) 66.67% 0/1px 100% no-repeat,
+    linear-gradient(#55616b,#55616b) 0 33.33%/100% 1px no-repeat, linear-gradient(#55616b,#55616b) 0 66.67%/100% 1px no-repeat, #14181b; }
+  .gridf button { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; padding:0; min-width:0; border-radius:50%; border:2px solid #14181b; background:#8a939c; }
+  .gridf button.c { width:10px; height:10px; margin:-5px 0 0 -5px; background:#55616b; } .gridf button:hover { background:#fff; } .gridf button.on { background:var(--acc); }
+  .split { background:var(--line); cursor:col-resize; min-width:0; } .split.h { cursor:row-resize; } .split:hover { background:var(--acc); }
   #insp .row select { flex:1 1 80px; min-width:0; max-width:170px; } details summary { cursor:pointer; margin:4px 0; }
   #modal { position:fixed; left:50%; top:54px; transform:translateX(-50%); background:#04252a; color:#bff4fb; border:1px solid var(--acc); border-radius:8px; padding:6px 12px; display:none; z-index:5; }
   #prog { position:fixed; inset:0; background:rgba(8,10,12,.82); display:none; align-items:center; justify-content:center; z-index:9; font-size:15px; }
@@ -81,16 +85,19 @@
   </div>
   <div id="mid">
     <div id="mapWrap"><div id="vsw"><button id="bHome" title="Вернуть вид: масштаб и центр по камере шота. Клавиша 0">⌖ Сброс вида</button><button data-view="top" class="on" title="Клавиша 1">Сверху</button><button data-view="front" title="Клавиша 2">Спереди</button><button data-view="side" title="Клавиша 3">Сбоку</button></div><div class="pane" id="pTop" style="flex:1"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать, клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать вид. G, R, S — двигать, вращать, размер; B — удалить. 1, 2, 3 — вид сверху, спереди, сбоку; 0 — сбросить вид.</div></div><div class="pane" id="pSide" style="flex:1;display:none"><canvas id="side2"></canvas><div class="hint">Тяни предмет или камеру — меняется высота и положение вдоль вида. Колесо — масштаб, правая кнопка — двигать вид.</div></div></div>
+    <div class="split" data-split="map" title="Тяни, чтобы изменить ширину. Двойной клик — как было"></div>
     <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div><div id="sub"></div></div></div>
+    <div class="split" data-split="side" title="Тяни, чтобы изменить ширину. Двойной клик — как было"></div>
     <div id="side">
       <h3>Объекты</h3>
       <ul id="list"></ul>
       <div id="insp"></div>
     </div>
   </div>
+  <div class="split h" data-split="tl" title="Тяни, чтобы изменить высоту таймлайна. Двойной клик — как было"></div>
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12211438"></script>
+<script type="module" src="./app.js?v=12211456"></script>
 </body>
 </html>

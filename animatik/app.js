@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211438';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211456';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +32,12 @@ function setBind(s, n, ref) {          // сменить привязку, не 
   s.bind = s.bind || {}; if (ref) s.bind[n] = ref; else delete s.bind[n];
   s.tr[n].forEach((k, j) => { const o = bindOff(s, n, k.t, SC, t0); k.v = world[j].map((x, i) => R3(x - o[i])); });
 }
+function aimManual(s) { if (s.bind && s.bind.aim) setBind(s, 'aim', ''); delete s.fr; }      // цель подвинули руками: камера больше ни за кем не следит
+function lookAt(s, ts, ref) {            // «на кого»: цель приклеена к глазам героя или к предмету
+  if (!ref) { aimManual(s); return; }
+  const w = CS(s, ts).aim; s.bind = s.bind || {}; s.bind.aim = ref; s.tr.aim = [{ t: 0, v: [0, 0, 0] }]; s.sw = s.sw || {}; s.sw.aim = 0; s.fr = { ref, gx: 0, gy: 0 };
+  if (!subj(ref, startOf(s) + ts)) { s.tr.aim[0].v = toRaw(s, 'aim', ts, w); }
+}
 // ---------- кадрирование: крупность на героя или предмет, точка сетки 3×3, ракурс ----------
 function subj(ref, t) {
   if (!ref) return null; const i = ref.indexOf(':'), kind = ref.slice(0, i), id = ref.slice(i + 1);
@@ -56,6 +62,7 @@ function frameOn(fr, from) {           // fr: { ref, size, gx, gy }; from — н
   let ux = cp[0] - A[0], uy = cp[1] - A[1], hl = Math.hypot(ux, uy); if (hl < 1e-3) { ux = 0; uy = -1; hl = 1; } ux /= hl; uy /= hl;
   let dz = cp[2] - A[2]; if (Math.abs(dz) > 0.8 * D) dz = Math.sign(dz) * 0.8 * D;
   const Dh = Math.sqrt(D * D - dz * dz), pos = [A[0] + ux * Dh, A[1] + uy * Dh, Math.max(0.05, A[2] + dz)];
+  if (!(s.bind && s.bind.aim === fr.ref)) setBind(s, 'aim', fr.ref);
   camPut(s, 'pos', sh.ts, pos); camPut(s, 'aim', sh.ts, aimFor(pos, A, c.lens, (fr.gx || 0) / 3, (fr.gy || 0) / 3, D)); s.fr = fr; return true;
 }
 function setAngle(fr, side, hgt) {     // side: градусы от направления лица или 'ots:ИМЯ'; hgt: eye | low | high
@@ -94,7 +101,7 @@ function frameHTML(ref, pick) {        // блок «крупность, сет�
   if (!o) return h + (pick ? '' : '<div class="dim">Сейчас не в кадре.</div>');
   const others = o.kind === 'hero' ? SC.heroes.filter(q => 'hero:' + q.id !== ref && HS(q, T)) : [];
   h += `<div class="row"><label>Крупность</label><select id="fSize">${opt('', '—', fr.size === null || fr.size === undefined ? '' : fr.size)}${o.sizes.map(([n], i) => opt(i, n, fr.size === null || fr.size === undefined ? '' : fr.size)).join('')}</select>
-    <div class="grid9" title="Куда в кадре поставить: трети, центр">${[1, 0, -1].map(gy => [-1, 0, 1].map(gx => `<button data-g="${gx},${gy}" class="${fr.gx === gx && fr.gy === gy ? 'on' : ''}"></button>`).join('')).join('')}</div></div>`;
+    <div class="gridf" title="Куда в кадре поставить: пересечения третей или центр">${[[-1, 1], [1, 1], [-1, -1], [1, -1], [0, 0]].map(([gx, gy]) => `<button data-g="${gx},${gy}" class="${fr.gx === gx && fr.gy === gy ? 'on' : ''} ${gx || gy ? '' : 'c'}" style="left:${50 + gx * 16.67}%;top:${50 - gy * 16.67}%"></button>`).join('')}</div></div>`;
   if (o.kind === 'hero') h += `<div class="row"><label>Ракурс</label><select id="fSide">${opt('', 'сторона', fr.side === undefined ? '' : fr.side)}${SIDES.map(([n, v]) => opt(v, n, fr.side === undefined ? '' : fr.side)).join('')}${others.map(q => opt('ots:' + q.id, 'Из-за плеча: ' + q.id, fr.side)).join('')}</select>
     <select id="fHgt">${opt('', 'высота', fr.hgt || '')}${opt('eye', 'На уровне глаз', fr.hgt)}${opt('low', 'Снизу', fr.hgt)}${opt('high', 'Сверху', fr.hgt)}</select></div>`;
   return h;
@@ -103,7 +110,7 @@ function frameBind(el, ref) {
   const fr = () => { const s = shotAt(T).s; return s.fr && s.fr.ref === ref ? { ...s.fr } : defFr(ref); };
   const go = fn => { push(); if (fn() === false) undo.pop(); changed(); };
   const q = id => el.querySelector('#' + id);
-  if (q('fRef')) q('fRef').onchange = e => { const s = shotAt(T).s; push(); s.fr = e.target.value ? defFr(e.target.value) : undefined; changed(); };
+  if (q('fRef')) q('fRef').onchange = e => { const sh = shotAt(T); push(); lookAt(sh.s, sh.ts, e.target.value); changed(); };
   if (q('fSize')) q('fSize').onchange = e => go(() => frameOn({ ...fr(), size: e.target.value === '' ? null : +e.target.value }));
   el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go(() => { const [gx, gy] = b.dataset.g.split(',').map(Number); return frameOn({ ...fr(), gx, gy }); }));
   if (q('fSide')) q('fSide').onchange = e => go(() => { const v = e.target.value; return setAngle(fr(), v.startsWith('ots:') ? v : v === '' ? '' : +v, undefined); });
@@ -293,7 +300,7 @@ sd.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, sd);
   if (e.button !== 0) { drag = { span: [px, py, sc0(), SV.cz] }; return; }
   const h = sideHit(px, py); if (!h) return;
-  if (h.kind === 'cam') { sel = { kind: 'cam' }; selKey = null; drag = { scam: h.part, moved: false }; }
+  if (h.kind === 'cam') { sel = { kind: 'cam', part: h.part }; selKey = null; drag = { scam: h.part, moved: false }; }
   else { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { sobj: h, moved: false }; }
   drawList(); drawInsp(); frame();
 });
@@ -408,11 +415,11 @@ function drawInsp() {
     const c = CS(s, sh.ts);
     const opt = (v, n, cur) => `<option value="${esc(String(v))}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`;
     const refs = [...SC.heroes.map(h => ['hero:' + h.id, h.id]), ...SC.props.map(p => ['prop:' + p.id, p.id])], bd = s.bind || {}, ln = Math.round(c.lens);
-    html += `<h3>Камера</h3>` + frameHTML(s.fr && s.fr.ref, true) + `
+    html += `<h3>Камера</h3>` + frameHTML((s.bind && s.bind.aim) || (s.fr && s.fr.ref), true) + `
       <div class="row"><label>Объектив</label><select id="cLs">${LENSES.includes(ln) ? '' : opt(ln, ln + ' мм', ln)}${LENSES.map(v => opt(v, v + ' мм', ln)).join('')}</select>${kb('lens', s.tr.lens, sh.ts)}</div>
       <div class="row"><label>Движение</label><select id="cMove">${opt('', '— типовое —', '')}${MOVES.map((n, i) => opt(i, n, '')).join('')}</select></div>
       <div class="row"><label>Позиция</label>${kb('pos', s.tr.pos, sh.ts)}<select id="cBPos" title="Камера едет вместе с объектом">${opt('', 'свободна', bd.pos || '')}${refs.map(([v, n]) => opt(v, 'едет за: ' + n, bd.pos || '')).join('')}</select></div>
-      <div class="row"><label>Цель</label>${kb('aim', s.tr.aim, sh.ts)}<select id="cBAim" title="Камера следит за объектом">${opt('', 'свободна', bd.aim || '')}${refs.map(([v, n]) => opt(v, 'следит за: ' + n, bd.aim || '')).join('')}</select></div>
+      <div class="row"><label>Цель</label>${kb('aim', s.tr.aim, sh.ts)}<span class="dim">${bd.aim ? 'следит за: ' + esc(bd.aim.slice(bd.aim.indexOf(':') + 1)) : 'свободна'}</span></div>
       <details id="cFine" ${drawInsp.fine ? 'open' : ''}><summary class="dim">Точно</summary>
       <div class="row"><label>Высота камеры</label><input type="number" id="cZ" step="0.05" value="${R3(c.pos[2])}"></div>
       <div class="row"><label>Высота цели</label><input type="number" id="cAZ" step="0.05" value="${R3(c.aim[2])}"></div>
@@ -463,14 +470,13 @@ function drawInsp() {
   on('iDur', 'change', e => { const d = Math.max(0.5, +e.target.value); push(); ripple(sh.start + s.dur, d - s.dur); s.dur = R3(d); changed(); });
   on('iDelShot', 'click', () => { if (SC.shots.length < 2) return; push(); ripple(sh.start + s.dur, -s.dur); SC.shots.splice(sh.i, 1); T = Math.min(T, total() - 1 / FPS); changed(); });
   const camSet = (n, fn) => { push(); if (n === 'lens') { setVal(s.tr.lens, sh.ts, fn(val(s.tr.lens, sh.ts, 'num'))); if (s.fr && s.fr.size !== null && s.fr.size !== undefined) frameOn({ ...s.fr }); } else camPut(s, n, sh.ts, fn(CS(s, sh.ts)[n].slice())); changed(); };
-  frameBind(el, sel && sel.kind === 'cam' ? s.fr && s.fr.ref : sel && sel.kind === 'hero' ? 'hero:' + sel.id : sel && sel.kind === 'prop' ? 'prop:' + sel.id : null);
+  frameBind(el, sel && sel.kind === 'cam' ? (s.bind && s.bind.aim) || (s.fr && s.fr.ref) : sel && sel.kind === 'hero' ? 'hero:' + sel.id : sel && sel.kind === 'prop' ? 'prop:' + sel.id : null);
   on('cLs', 'change', e => camSet('lens', () => +e.target.value));
   on('cMove', 'change', e => { if (e.target.value === '') return; push(); camMove(s, +e.target.value); selKey = null; changed(); });
   on('cBPos', 'change', e => { push(); setBind(s, 'pos', e.target.value); changed(); });
-  on('cBAim', 'change', e => { push(); setBind(s, 'aim', e.target.value); changed(); });
   on('cFine', 'toggle', e => { drawInsp.fine = e.target.open; });
   on('cZ', 'change', e => camSet('pos', v => (v[2] = +e.target.value, v)));
-  on('cAZ', 'change', e => camSet('aim', v => (v[2] = +e.target.value, v)));
+  on('cAZ', 'change', e => { push(); aimManual(s); const v = CS(s, sh.ts).aim.slice(); v[2] = +e.target.value; camPut(s, 'aim', sh.ts, v); changed(); });
   on('cL', 'change', e => camSet('lens', () => Math.max(8, +e.target.value)));
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
     push(); const h = hero(sel.id), m = b.dataset.mode;
@@ -687,7 +693,15 @@ function drawClipInsp() {
   on('cRe', 'click', () => pickAudio(c.id));
   on('cDel', 'click', delClip);
 }
-function layoutTL() { const h = 236 + 24 + 29 * (SC.audio || []).length; if (layoutTL.h !== h) { layoutTL.h = h; $('app').style.gridTemplateRows = `auto 1fr ${h}px`; resize(); } }
+let LAY = { map: 0, side: 250, tl: 236 }; try { Object.assign(LAY, JSON.parse(localStorage.getItem('anim_layout') || '{}')); } catch (e) { }
+function layoutTL() { const h = LAY.tl + 24 + 29 * (SC.audio || []).length, key = h + '/' + LAY.map + '/' + LAY.side; if (layoutTL.h !== key) { layoutTL.h = key; $('app').style.gridTemplateRows = `auto 1fr 5px ${h}px`; $('mid').style.gridTemplateColumns = `${LAY.map ? LAY.map + 'px' : 'minmax(280px,1fr)'} 5px minmax(240px,${LAY.map ? '1fr' : '1.25fr'}) 5px ${LAY.side}px`; resize(); } }
+document.querySelectorAll('[data-split]').forEach(sp => sp.addEventListener('mousedown', e => {
+  e.preventDefault(); const k = sp.dataset.split, x0 = e.clientX, y0 = e.clientY, v0 = k === 'map' ? $('mapWrap').getBoundingClientRect().width : LAY[k];
+  const mv = ev => { const W = window.innerWidth, H = window.innerHeight; if (k === 'map') LAY.map = Math.round(clamp(v0 + ev.clientX - x0, 160, W - LAY.side - 260)); else if (k === 'side') LAY.side = Math.round(clamp(v0 - (ev.clientX - x0), 200, W - 420)); else LAY.tl = Math.round(clamp(v0 - (ev.clientY - y0), 110, H - 260)); layoutTL(); };
+  const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); try { localStorage.setItem('anim_layout', JSON.stringify(LAY)); } catch (e) { } };
+  window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+}));
+document.querySelectorAll('[data-split]').forEach(sp => sp.addEventListener('dblclick', () => { const k = sp.dataset.split; LAY[k] = { map: 0, side: 250, tl: 236 }[k]; layoutTL(); try { localStorage.setItem('anim_layout', JSON.stringify(LAY)); } catch (e) { } }));
 
 // ---------- полоска значков интерполяции у выбранного ключа ----------
 const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ...PRESETS.slice(1, 13).map(([n, e]) => ['вход / выход: ' + n, e]), ['Скачок', 'hold']];
@@ -823,7 +837,7 @@ map.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, map);
   if (e.button !== 0) { drag = { pan: [px, py, MV.cx, MV.cy] }; return; }
   const h = hit(px, py);
-  if (h && h.kind === 'cam') { sel = { kind: 'cam' }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
+  if (h && h.kind === 'cam') { sel = { kind: 'cam', part: h.part }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
   else if (h && h.kind === 'look') drag = { look: h.id, moved: false };
   else if (h) { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { obj: h, moved: false }; drawList(); drawInsp(); }
   else if (sel && sel.kind === 'hero') { const [wx, wy] = s2w(px, py); walk(hero(sel.id), wx, wy); }
@@ -835,15 +849,21 @@ window.addEventListener('mousemove', e => {
   const once = () => { if (!drag.moved) { push(); drag.moved = true; } };
   if (drag.pan) { const [px, py] = mpos(e, map); MV.cx = drag.pan[2] - (px - drag.pan[0]) / MV.k; MV.cy = drag.pan[3] + (py - drag.pan[1]) / MV.k; return frame(); }
   if (drag.span) { const [px, py] = mpos(e, sd), d = drag.span; MV[SV.a ? 'cy' : 'cx'] = d[2] - (px - d[0]) / MV.k; SV.cz = d[3] + (py - d[1]) / MV.k; return frame(); }
-  if (drag.scam) { once(); const [hv, z] = s2v(...mpos(e, sd)), sh = shotAt(T), v = CS(sh.s, sh.ts)[drag.scam].slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0.02, z)); camPut(sh.s, drag.scam, sh.ts, v); return frame(); }
+  if (drag.scam) { if (!drag.moved && drag.scam === 'aim') { once(); aimManual(shotAt(T).s); } once(); const [hv, z] = s2v(...mpos(e, sd)), sh = shotAt(T), v = CS(sh.s, sh.ts)[drag.scam].slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0.02, z)); camPut(sh.s, drag.scam, sh.ts, v); return frame(); }
   if (drag.sobj) {
     once(); const [hv, z] = s2v(...mpos(e, sd));
     if (drag.sobj.kind === 'hero') { const hh = hero(drag.sobj.id), v = val(hh.tr.pos, T, 'vec').slice(); v[SV.a] = R3(hv); setVal(hh.tr.pos, T, v); }
     else { const p = prop(drag.sobj.id), v = val(p.tr.pos, T, 'vec').slice(); v[SV.a] = R3(hv); v[2] = R3(Math.max(0, z)); setVal(p.tr.pos, T, v); }
     return frame();
   }
+  if (drag.vobj) {
+    const v = drag.vobj, p = planeHit(viewRay(e), v.y); if (!p) return; if (!drag.moved && Math.hypot(e.movementX, e.movementY) < 1) return; once();
+    const x = R3(p[0] + v.off[0]), y = R3(p[1] + v.off[1]);
+    if (v.kind === 'hero') setVal(hero(v.id).tr.pos, T, [x, y]); else setVal(prop(v.id).tr.pos, T, [x, y, v.z]);
+    return frame();
+  }
   if (drag.look) { once(); const [wx, wy] = s2w(...mpos(e, map)), h = hero(drag.look), cur = val(h.tr.look, T, 'vec', [0, 0, 1.5]); setVal(h.tr.look, T, [R3(wx), R3(wy), cur[2]]); return frame(); }
-  if (drag.cam) { once(); const [wx, wy] = s2w(...mpos(e, map)), sh = shotAt(T), cur = CS(sh.s, sh.ts)[drag.cam]; camPut(sh.s, drag.cam, sh.ts, [R3(wx), R3(wy), cur[2]]); return frame(); }
+  if (drag.cam) { if (!drag.moved && drag.cam === 'aim') { once(); aimManual(shotAt(T).s); } once(); const [wx, wy] = s2w(...mpos(e, map)), sh = shotAt(T), cur = CS(sh.s, sh.ts)[drag.cam]; camPut(sh.s, drag.cam, sh.ts, [R3(wx), R3(wy), cur[2]]); return frame(); }
   if (drag.obj) {
     once(); const [wx, wy] = s2w(...mpos(e, map));
     if (drag.obj.kind === 'hero') setVal(hero(drag.obj.id).tr.pos, T, [R3(wx), R3(wy)]);
@@ -888,6 +908,19 @@ window.addEventListener('mouseup', () => {
     changed();
   }
   drag = null;
+});
+const ray = new THREE.Raycaster();
+function viewRay(e) { const r = view.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)), cam); return ray.ray; }
+function planeHit(R, y) { if (Math.abs(R.direction.y) < 1e-4) return null; const t = (y - R.origin.y) / R.direction.y; return t > 0 && t < 200 ? [R.origin.x + R.direction.x * t, -(R.origin.z + R.direction.z * t)] : null; }
+view.addEventListener('mousedown', e => {
+  if (e.button !== 0 || playing || rendering) return; const R = viewRay(e), list = [];
+  for (const h of SC.heroes) { const o = M.heroes[h.id]; if (o && o.g.visible) list.push([o.g, 'hero', h.id]); }
+  for (const p of SC.props) { const o = M.props[p.id]; if (o && o.visible) list.push([o, 'prop', p.id]); }
+  const hits = ray.intersectObjects(list.map(q => q[0]), true); if (!hits.length) return;
+  let ob = hits[0].object, it = null; while (ob && !(it = list.find(q => q[0] === ob))) ob = ob.parent; if (!it) return;
+  const [, kind, id] = it, y = hits[0].point.y, p0 = planeHit(R, y), cur = kind === 'hero' ? val(hero(id).tr.pos, T, 'vec', [0, 0]) : val(prop(id).tr.pos, T, 'vec', [0, 0, 0.8]);
+  if (!sel || sel.kind !== kind || sel.id !== id) selKey = null; sel = { kind, id };
+  drag = { vobj: { kind, id, y, off: p0 ? [cur[0] - p0[0], cur[1] - p0[1]] : [0, 0], z: cur[2] }, moved: false }; drawList(); drawInsp(); frame(); e.preventDefault();
 });
 map.addEventListener('wheel', e => { e.preventDefault(); const [px, py] = mpos(e, map), [wx, wy] = s2w(px, py); MV.k = clamp(MV.k * (e.deltaY < 0 ? 1.15 : 0.87), 12, 400); const [nx, ny] = s2w(px, py); MV.cx += wx - nx; MV.cy += wy - ny; frame(); }, { passive: false });
 tl.addEventListener('dblclick', e => {
@@ -961,6 +994,7 @@ function modalStart(type) {
   const o = selObj(); if (!o || playing) return;
   if (type === 'S' && o.kind !== 'prop') return;
   push(); const sh = shotAt(T);
+  if (o.kind === 'cam' && (type === 'R' || (sel && sel.part === 'aim'))) aimManual(sh.s);
   modal = { type, axis: null, start: mouse.slice(), kind: o.kind,
     pos: o.kind === 'hero' ? val(o.tr.pos, T, 'vec', [0, 0]).slice() : o.kind === 'prop' ? val(o.tr.pos, T, 'vec', [0, 0, 0.8]).slice() : CS(sh.s, sh.ts).pos.slice(),
     aim: o.kind === 'cam' ? CS(sh.s, sh.ts).aim.slice() : null,
@@ -976,7 +1010,8 @@ function modalMove() {
   if (m.type === 'G') {
     if (o.kind === 'hero') setVal(o.tr.pos, T, [R3(m.pos[0] + d[0]), R3(m.pos[1] + d[1])]);
     else if (o.kind === 'prop') setVal(o.tr.pos, T, m.pos.map((v, i) => R3(v + d[i])));
-    else { camPut(sh.s, 'pos', sh.ts, m.pos.map((v, i) => R3(v + d[i]))); camPut(sh.s, 'aim', sh.ts, m.aim.map((v, i) => R3(v + d[i]))); }
+    else if (sel && sel.part === 'aim') camPut(sh.s, 'aim', sh.ts, m.aim.map((v, i) => R3(v + d[i])));
+    else camPut(sh.s, 'pos', sh.ts, m.pos.map((v, i) => R3(v + d[i])));
   } else if (m.type === 'R') {
     const deg = Math.round((mouse[0] - m.start[0]) * 0.5);
     if (o.kind === 'hero') setVal(o.tr.rot, T, Math.round(m.rot + deg));
