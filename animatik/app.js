@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211533';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211534';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -328,7 +328,8 @@ function hit(px, py) {
 }
 
 // ---------- правки ----------
-function push() { undo.push(JSON.stringify(SC)); if (undo.length > 60) undo.shift(); }
+const redo = [];
+function push() { undo.push(JSON.stringify(SC)); if (undo.length > 60) undo.shift(); redo.length = 0; }
 function saveLocal() { try { localStorage.setItem('valpod_animatik', JSON.stringify(SC)); } catch (e) { } fileDirty(); }
 // Сцена может быть связана с файлом на диске: правки сразу пишутся в него, а если файл изменили снаружи
 // (например, Claude поправил JSON), сцена перечитывается сама.
@@ -1088,11 +1089,19 @@ function modalMove() {
   }
   frame();
 }
-function modalEnd(ok) { if (!modal) return; modal = null; $('modal').style.display = 'none'; if (!ok) return doUndo(); changed(true); }
+function modalEnd(ok) { if (!modal) return; modal = null; $('modal').style.display = 'none'; if (!ok) { doUndo(); redo.pop(); return; } changed(true); }
 window.addEventListener('mousedown', () => REL.clear(), true);
 window.addEventListener('mousedown', e => { if (!modal) return; e.stopPropagation(); e.preventDefault(); modalEnd(e.button === 0); }, true);
-function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; selClip = null; loadAudioAll(); if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
+function restore(from, to) {
+  if (!from.length) return; to.push(JSON.stringify(SC)); SC = JSON.parse(from.pop()); selKey = null; multi.clear(); selClip = null; loadAudioAll();
+  if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null;
+  T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawList(); drawInsp(); frame();
+}
+const doRedo = () => restore(redo, undo);
+function doUndoOld() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; selClip = null; loadAudioAll(); if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
+function doUndo() { restore(undo, redo); }
 $('bUndo').onclick = doUndo;
+$('bRedo').onclick = doRedo;
 $('bNew').onclick = () => { if (confirm('Начать новую сцену? Текущая останется только в сохранённом файле.')) { FH = null; fileLabel(''); setScene(demoScene()); } };
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
 $('bSave').onclick = async () => {
@@ -1113,7 +1122,7 @@ $('cPlate').onchange = frame; $('cSub').onchange = frame;
 window.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (modal) { e.preventDefault(); if (e.code === 'Escape') modalEnd(false); else if (e.code === 'Enter') modalEnd(true); else if ('KeyX KeyY KeyZ'.includes(e.code)) { modal.axis = modal.axis === e.code[3].toLowerCase() ? null : e.code[3].toLowerCase(); modalHint(); modalMove(); } return; }
-  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
+  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
