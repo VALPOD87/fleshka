@@ -37,10 +37,20 @@ export function seg(keys, t) {
 export function val(keys, t, kind, dflt) {
   const s = seg(keys, t); if (!s) return dflt;
   if (!s.b || s.a.e === 'hold') return s.a.v;
+  if (kind === 'vec' && (s.a.sm || s.b.sm)) return spath(keys, s, s.a.e === 'auto' || s.b.e === 'auto' ? s.u : ez(s.a.e, s.u));
   if (s.a.e === 'auto' || s.b.e === 'auto') return herm(keys, s, kind);
   return L[kind](s.a.v, s.b.v, ez(s.a.e, s.u));
 }
 // Авто-Безье (круглый ключ): значение проходит через ключ без остановки, скорость берётся по соседним ключам.
+// Сглаженный путь в пространстве (как «плавная» точка пути в AE): у ключа с sm траектория проходит через него дугой.
+// Время по пути (разгон и торможение) задаёт обычная кривая скорости, форму пути — этот сплайн.
+function spath(keys, s, u) {
+  const i = keys.indexOf(s.a), A = s.a.v, B = s.b.v, P = i > 0 ? keys[i - 1].v : null, N = keys[i + 2] ? keys[i + 2].v : null;
+  const d = (p, q) => Math.hypot(...p.map((x, j) => x - q[j])), dab = d(A, B), chord = B.map((x, j) => x - A[j]);
+  const tan = (on, p, k, n) => { if (!on || !p || !n) return chord; const l = d(p, n); return l < 1e-6 ? chord : n.map((x, j) => (x - p[j]) * dab / l); };      // направление — по соседям, длина — как у хорды: скорость в ключе совпадает с обеих сторон
+  const m0 = tan(s.a.sm, P, A, B), m1 = tan(s.b.sm, A, B, N), u2 = u * u, u3 = u2 * u;
+  return A.map((a, j) => (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * m0[j] + (-2 * u3 + 3 * u2) * B[j] + (u3 - u2) * m1[j]);
+}
 function herm(keys, s, kind) {
   const { a, b, u } = s, i = keys.indexOf(a), p = keys[i - 1], n = keys[i + 2], dt = Math.max(1e-6, b.t - a.t);
   const arr = v => Array.isArray(v) ? v : [v], w = x => kind === 'ang' ? ((x % 360) + 540) % 360 - 180 : x;

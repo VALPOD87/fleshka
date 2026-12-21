@@ -57,12 +57,17 @@
   .gridf button.c { width:10px; height:10px; margin:-5px 0 0 -5px; background:#55616b; } .gridf button:hover { background:#fff; } .gridf button.on { background:var(--acc); }
   .split { background:var(--line); cursor:col-resize; min-width:0; } .split.h { cursor:row-resize; } .split:hover { background:var(--acc); }
   #insp .row select { flex:1 1 80px; min-width:0; max-width:170px; } details summary { cursor:pointer; margin:4px 0; }
+  #bGraph { position:fixed; z-index:6; } #bGraph.on { background:var(--acc); color:#04252a; }
+  #graph { position:fixed; z-index:5; background:#101417; border-left:1px solid var(--line); border-top:1px solid var(--line); display:flex; flex-direction:column; }
+  #gsplit { position:absolute; left:-3px; top:0; bottom:0; width:6px; cursor:col-resize; } #gsplit:hover { background:var(--acc); }
+  #ghead { display:flex; gap:8px; align-items:center; padding:4px 6px; font-size:11px; } #gtabs { display:flex; gap:4px; } #gtabs button { padding:2px 8px; font-size:12px; } #gtabs button.on { background:var(--acc); color:#04252a; }
+  #gcv { flex:1; width:100%; min-height:0; display:block; cursor:crosshair; }
   #modal { position:fixed; left:50%; top:54px; transform:translateX(-50%); background:#04252a; color:#bff4fb; border:1px solid var(--acc); border-radius:8px; padding:6px 12px; display:none; z-index:5; }
   #prog { position:fixed; inset:0; background:rgba(8,10,12,.82); display:none; align-items:center; justify-content:center; z-index:9; font-size:15px; }
 </style>
 </head>
 <body>
-<div id="kbar"></div><div id="modal"></div><div id="prog"></div>
+<div id="kbar"></div><button id="bGraph" title="Графики скорости ключей, как Graph Editor в AE">Графики</button><div id="graph" style="display:none"><div id="gsplit" title="Тяни, чтобы изменить ширину"></div><div id="ghead"><div id="gtabs"></div><span class="dim">ручки: влияние и скорость · Option — тянуть одну сторону</span></div><canvas id="gcv"></canvas></div><div id="modal"></div><div id="prog"></div>
 <div id="app">
   <div id="bar">
     <b>АНИМАТИК</b>
@@ -101,6 +106,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12212254"></script>
+<script type="module" src="./app.js?v=12212318"></script>
 </body>
 </html>

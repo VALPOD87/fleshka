@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212254';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212318';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -212,6 +212,22 @@ let MV = { cx: 0, cy: 0.5, k: 70 }, lastShot = -1;
 const w2s = (x, y) => [map.width / 2 + (x - MV.cx) * MV.k * DPR, map.height / 2 - (y - MV.cy) * MV.k * DPR];
 const s2w = (px, py) => [MV.cx + (px * DPR - map.width / 2) / (MV.k * DPR), MV.cy - (py * DPR - map.height / 2) / (MV.k * DPR)];
 const css = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`;
+function drawPath(keys, at) {         // путь по ключам: выборкой, чтобы были видны дуги у плавных ключей
+  mx.beginPath();
+  for (let i = 0; i + 1 < keys.length; i++) {
+    const a = keys[i], b = keys[i + 1], n = a.e === 'hold' ? 1 : (a.sm || b.sm ? 24 : 1);
+    for (let j = 0; j <= n; j++) { const p = at(a.e === 'hold' ? a.t : a.t + (b.t - a.t) * j / n - (j === n ? 1e-4 : 0)), [x, y] = w2s(p[0], p[1]); j ? mx.lineTo(x, y) : mx.moveTo(x, y); }
+  }
+  mx.stroke();
+}
+function drawPathKey(k, kx, ky, on) { const q = (on ? 5 : 3.5) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; if (k.sm) { mx.beginPath(); mx.arc(kx, ky, q * 1.15, 0, 7); mx.fill(); } else mx.fillRect(kx - q, ky - q, q * 2, q * 2); }
+function pathKeyAt(px, py) {           // ключ пути на карте под курсором: камера шота, выбранный герой или предмет
+  const out = [], sh = shotAt(T);
+  if (sel && sel.kind === 'cam') for (const k of sh.s.tr.pos) { const o = bindOff(sh.s, 'pos', k.t, SC, sh.start); out.push([k, ...w2s(k.v[0] + o[0], k.v[1] + o[1])]); }
+  if (sel && sel.kind === 'hero') { const h = hero(sel.id); if (h) for (const k of h.tr.pos) out.push([k, ...w2s(k.v[0], k.v[1])]); }
+  if (sel && sel.kind === 'prop') { const p = prop(sel.id); if (p) for (const k of p.tr.pos) out.push([k, ...w2s(k.v[0], k.v[1])]); }
+  let best = null, bd = 10 * DPR; for (const [k, x, y] of out) { const d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; best = k; } } return best;
+}
 function drawMap(st) {
   const W = map.width, H = map.height; mx.fillStyle = '#15191c'; mx.fillRect(0, 0, W, H);
   mx.strokeStyle = '#1e2428'; mx.lineWidth = 1; mx.beginPath();
@@ -240,21 +256,20 @@ function drawMap(st) {
   if (sel && sel.kind === 'cam' && st.sh.s.tr.pos.length > 1) {        // путь камеры
     mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath();
     const cs = st.sh.s, wk = cs.tr.pos.map(k => { const o = bindOff(cs, 'pos', k.t, SC, st.sh.start); return [k, ...w2s(k.v[0] + o[0], k.v[1] + o[1])]; });
-    wk.forEach(([, kx, ky], i) => i ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky)); mx.stroke();
-    for (const [k, kx, ky] of wk) { const on = selIn(cs.tr.pos).includes(k), q = (on ? 5 : 3) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; mx.fillRect(kx - q, ky - q, q * 2, q * 2); }
+    drawPath(cs.tr.pos, t => CS(cs, t).pos);
+    for (const [k, kx, ky] of wk) drawPathKey(k, kx, ky, selIn(cs.tr.pos).includes(k));
   }
   mx.fillStyle = '#27d3e6'; mx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
   mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; mx.fill();
+  if (sel && sel.kind === 'prop') { const p = prop(sel.id); if (p && p.tr.pos.length > 1) { mx.strokeStyle = 'rgba(255,210,60,.6)'; drawPath(p.tr.pos, t => val(p.tr.pos, t, 'vec')); const sk = selIn(p.tr.pos); for (const k of p.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); drawPathKey(k, kx, ky, sk.includes(k)); } } }
   mx.font = `${11 * DPR}px sans-serif`; mx.textAlign = 'center';
   for (const h of SC.heroes) {
     const s = HS(h, T); if (!s) continue;
     const [px, py] = w2s(s.x, s.y), r = (h.kid ? 0.17 : 0.23) * MV.k * DPR, a = s.r * Math.PI / 180;
     const isSel = sel && sel.kind === 'hero' && sel.id === h.id;
     if (isSel) {
-      mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath(); let pen = false;
-      h.tr.pos.forEach(k => { const [kx, ky] = w2s(k.v[0], k.v[1]); pen ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky); pen = k.e !== 'hold'; });
-      mx.stroke();
-      { const sk = selIn(h.tr.pos); for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]), on = sk.includes(k), q = (on ? 5 : 3) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; mx.fillRect(kx - q, ky - q, q * 2, q * 2); } }
+      mx.strokeStyle = 'rgba(255,210,60,.6)'; drawPath(h.tr.pos, t => val(h.tr.pos, t, 'vec'));
+      { const sk = selIn(h.tr.pos); for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); drawPathKey(k, kx, ky, sk.includes(k)); } }
     }
     if (isSel && s.look) { const [lx, ly] = w2s(s.look[0], s.look[1]); mx.strokeStyle = 'rgba(255,255,255,.55)'; mx.setLineDash([4 * DPR, 4 * DPR]); mx.beginPath(); mx.moveTo(px, py); mx.lineTo(lx, ly); mx.stroke(); mx.setLineDash([]);
       if (lookMode(h) === 'pt') { mx.beginPath(); mx.arc(lx, ly, 5 * DPR, 0, 7); mx.fillStyle = '#ffd23c'; mx.fill(); mx.strokeStyle = '#000a'; mx.stroke(); } }
@@ -766,6 +781,86 @@ function keyNav(dir) {                // к предыдущему или сле
   if (!nx) return; playing = false; T = clamp(nx[0], 0, total() - 1 / FPS); multi.clear(); selKey = nx[1] === null ? null : { sum: nx[1], nav: T };      // ключ сразу выделен: правки пойдут в него
   drawInsp(); frame();
 }
+// ---------- граф-редактор: график скорости, ручки влияния, как Speed Graph в AE ----------
+const GE = { on: false, n: null, w: 0.5 }, gcv = $('gcv'), gx = gcv.getContext('2d'), gpan = $('graph');
+let GD = null, GH = [];                // перетаскивание и ручки текущего кадра
+try { Object.assign(GE, JSON.parse(localStorage.getItem('anim_graph') || '{}')); } catch (e) { }
+const geSave = () => { try { localStorage.setItem('anim_graph', JSON.stringify({ on: GE.on, w: GE.w })); } catch (e) { } };
+function geTracks(o) { return o ? TRACKS[o.kind].filter(d => d[2] !== 'step' && (o.tr[d[0]] || []).length > 1) : []; }
+function geKind(o, n) { return TRACKS[o.kind].find(d => d[0] === n)[2]; }
+function gDist(kind, p, q) { if (kind === 'vec') return Math.hypot(...p.map((x, i) => x - q[i])); if (kind === 'ang') return Math.abs(((((q - p) % 360) + 540) % 360) - 180); return Math.abs(q - p); }
+function segLen(keys, kind, a, b) { let L = 0, p = a.v; for (let i = 1; i <= 24; i++) { const q = val(keys, a.t + (b.t - a.t) * i / 24 - (i === 24 ? 1e-5 : 0), kind); L += gDist(kind, p, q); p = q; } return L; }
+function placeGraph() {
+  const r = tl.getBoundingClientRect(), b = $('bGraph'); b.style.left = (r.right - b.offsetWidth - 8) + 'px'; b.style.top = (r.bottom - b.offsetHeight - 8) + 'px'; b.classList.toggle('on', GE.on);
+  gpan.style.display = GE.on ? '' : 'none'; if (!GE.on) return;
+  const w = Math.round(clamp(GE.w, 0.25, 0.85) * (r.width - LBL)); gpan.style.left = (r.right - w) + 'px'; gpan.style.top = r.top + 'px'; gpan.style.width = w + 'px'; gpan.style.height = r.height + 'px';
+  const cr = gcv.getBoundingClientRect(); if (cr.width && (gcv.width !== Math.round(cr.width * DPR) || gcv.height !== Math.round(cr.height * DPR))) { gcv.width = Math.round(cr.width * DPR); gcv.height = Math.round(cr.height * DPR); }
+}
+function drawGraph() {
+  placeGraph(); if (!GE.on) return;
+  const o = selObj(), tr = geTracks(o), tabs = $('gtabs');
+  if (o && !tr.find(d => d[0] === GE.n)) GE.n = selKey && selKey.tr && tr.find(d => d[0] === selKey.tr) ? selKey.tr : tr[0] && tr[0][0];
+  const sig = (o ? o.name : '') + '|' + tr.map(d => d[0]).join(',') + '|' + GE.n;
+  if (tabs.dataset.sig !== sig) { tabs.dataset.sig = sig; tabs.innerHTML = tr.length ? tr.map(([n, lab]) => `<button data-gn="${n}" class="${n === GE.n ? 'on' : ''}">${lab}</button>`).join('') : '<span class="dim">Выбери объект с анимацией: здесь появится график скорости</span>'; tabs.querySelectorAll('[data-gn]').forEach(b => b.onclick = () => { GE.n = b.dataset.gn; tabs.dataset.sig = ''; drawGraph(); }); }
+  const W = gcv.width / DPR, H = gcv.height / DPR; gx.setTransform(DPR, 0, 0, DPR, 0, 0); gx.fillStyle = '#101417'; gx.fillRect(0, 0, W, H); GH = [];
+  if (!o || !GE.n) return; const keys = o.tr[GE.n], kind = geKind(o, GE.n); if (!keys || keys.length < 2) return;
+  const t0 = keys[0].t, t1 = keys[keys.length - 1].t, pad = Math.max(0.2, (t1 - t0) * 0.06), A = t0 - pad, B = t1 + pad, PL = 44, PR = 12, PT = 14, PB = 20;
+  const X = t => PL + (t - A) / (B - A) * (W - PL - PR);
+  const segs = []; for (let i = 0; i + 1 < keys.length; i++) { const a = keys[i], b = keys[i + 1], dt = b.t - a.t; segs.push({ a, b, dt, avg: dt > 1e-6 ? gDist(kind, a.v, b.v) / dt : 0, e: a.e === undefined ? SMOOTH : a.e }); }
+  const N = Math.max(80, Math.round(W)), sp = [];
+  for (let i = 0; i <= N; i++) { const t = A + (B - A) * i / N, h = (B - A) / N / 2; sp.push([t, t < t0 || t > t1 ? 0 : gDist(kind, val(keys, t - h, kind), val(keys, t + h, kind)) / (2 * h)]); }
+  const hs = []; for (const g of segs) if (Array.isArray(g.e) && g.avg > 1e-6) { let [x1, y1, x2, y2] = g.e; if (x1 < 1e-3 && y1 < 1e-3) { x1 = y1 = 1 / 3; } if (x2 > 1 - 1e-3 && y2 > 1 - 1e-3) { x2 = y2 = 2 / 3; }      // у линейного ключа ручки на трети отрезка, скорость = средняя
+      hs.push({ g, side: 'out', t: g.a.t + x1 * g.dt, v: g.avg * y1 / Math.max(0.01, x1) }, { g, side: 'in', t: g.b.t - (1 - x2) * g.dt, v: g.avg * (1 - y2) / Math.max(0.01, 1 - x2) }); }
+  let vmax = 1e-3; for (const [, v] of sp) vmax = Math.max(vmax, v); for (const h of hs) vmax = Math.max(vmax, h.v); if (GD && GD.vmax) vmax = GD.vmax; else vmax *= 1.18;
+  const Y = v => H - PB - v / vmax * (H - PT - PB);
+  GE.X = X; GE.Y = Y; GE.A = A; GE.B = B; GE.PL = PL; GE.PR = PR; GE.PT = PT; GE.PB = PB; GE.vmax = vmax; GE.W = W; GE.H = H;
+  gx.strokeStyle = '#232a30'; gx.fillStyle = '#6c7680'; gx.font = '10px sans-serif'; gx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) { const v = vmax * i / 4, y = Y(v); gx.beginPath(); gx.moveTo(PL, y); gx.lineTo(W - PR, y); gx.stroke(); gx.fillText(v < 10 ? v.toFixed(2) : Math.round(v), PL - 4, y + 3); }
+  gx.textAlign = 'left'; gx.fillText(kind === 'vec' ? 'м/с' : kind === 'ang' ? '°/с' : 'ед/с', 4, PT - 3);
+  const step = (B - A) > 20 ? 5 : (B - A) > 6 ? 1 : 0.5; gx.textAlign = 'center';
+  for (let t = Math.ceil((A + o.off) / step) * step; t <= B + o.off; t += step) { const x = X(t - o.off); gx.fillText(R3(t) + 'с', x, H - 6); }
+  gx.strokeStyle = '#4f8df5'; gx.lineWidth = 1.8; gx.beginPath(); sp.forEach(([t, v], i) => i ? gx.lineTo(X(t), Y(v)) : gx.moveTo(X(t), Y(v))); gx.stroke(); gx.lineWidth = 1;
+  for (const h of hs) {                // ручки: линия от точки ключа до ручки
+    const k = h.side === 'out' ? h.g.a : h.g.b, kx = X(k.t), x = X(h.t), y = Y(h.v), on = GD && GD.h === h.key;
+    gx.strokeStyle = '#d6dbe0'; gx.beginPath(); gx.moveTo(kx, y); gx.lineTo(x, y); gx.stroke();
+    gx.beginPath(); gx.arc(x, y, on ? 5 : 4, 0, 7); gx.fillStyle = on ? '#27d3e6' : '#ffd23c'; gx.fill(); GH.push({ ...h, x, y, kx });
+  }
+  for (const k of keys) { const x = X(k.t), sel1 = multi.has(k); gx.fillStyle = sel1 ? '#27d3e6' : '#fff'; gx.beginPath(); gx.moveTo(x, H - PB - 5); gx.lineTo(x + 5, H - PB); gx.lineTo(x, H - PB + 5); gx.lineTo(x - 5, H - PB); gx.closePath(); gx.fill(); }
+  const px = X(T - o.off); if (px >= PL && px <= W - PR) { gx.strokeStyle = '#ff5a4a'; gx.beginPath(); gx.moveTo(px, PT); gx.lineTo(px, H - PB); gx.stroke(); }
+}
+function gpos(e) { const r = gcv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+gcv.addEventListener('mousedown', e => {
+  const [px, py] = gpos(e), o = selObj(); if (!o || !GE.n) return; e.preventDefault();
+  let best = null, bd = 9; for (const h of GH) { const d = Math.hypot(h.x - px, h.y - py); if (d < bd) { bd = d; best = h; } }
+  if (best) { push(); GD = { h: best, vmax: GE.vmax, alt: e.altKey }; return drawGraph(); }
+  const keys = o.tr[GE.n]; for (const k of keys) if (Math.abs(GE.X(k.t) - px) < 7 && Math.abs(py - (GE.H - GE.PB)) < 12) { multi.clear(); multi.add(k); selKey = { tr: GE.n, i: keys.indexOf(k) }; drawInsp(); return frame(); }
+  GD = { scrub: true }; T = clamp(GE.A + (px - GE.PL) / (GE.W - GE.PL - GE.PR) * (GE.B - GE.A) + o.off, 0, total() - 1 / FPS); frame();
+});
+window.addEventListener('mousemove', e => {
+  if (!GD) return; const [px, py] = gpos(e), o = selObj(); if (!o) return;
+  if (GD.scrub) { T = clamp(GE.A + (px - GE.PL) / (GE.W - GE.PL - GE.PR) * (GE.B - GE.A) + o.off, 0, total() - 1 / FPS); return frame(); }
+  const h = GD.h, g = h.g, t = GE.A + (px - GE.PL) / (GE.W - GE.PL - GE.PR) * (GE.B - GE.A), v = Math.max(0, (GE.H - GE.PB - py) / (GE.H - GE.PT - GE.PB) * GE.vmax);
+  const e0 = g.a.e === undefined ? SMOOTH.slice() : g.a.e.slice();
+  const setSpeed = (seg, side, vv, inf) => {   // seg: { a, b, dt, avg }
+    const ee = seg.a.e === undefined ? SMOOTH.slice() : Array.isArray(seg.a.e) ? seg.a.e.slice() : null; if (!ee || seg.avg < 1e-6) return; if (ee[0] < 1e-3 && ee[1] < 1e-3) ee[0] = ee[1] = 1 / 3; if (ee[2] > 1 - 1e-3 && ee[3] > 1 - 1e-3) ee[2] = ee[3] = 2 / 3;
+    if (side === 'out') { if (inf !== undefined) ee[0] = inf; ee[1] = vv * ee[0] / seg.avg; } else { if (inf !== undefined) ee[2] = 1 - inf; ee[3] = 1 - vv * (1 - ee[2]) / seg.avg; }
+    seg.a.e = ee.map(x => Math.round(x * 1000) / 1000);
+  };
+  if (h.side === 'out') setSpeed(g, 'out', v, clamp((t - g.a.t) / g.dt, 0.01, 1)); else setSpeed(g, 'in', v, clamp((g.b.t - t) / g.dt, 0.01, 1));
+  if (!GD.alt) {                       // скорость в ключе одна с обеих сторон — движение идёт через ключ без рывка (Option — разорвать)
+    const keys = o.tr[GE.n], kind = geKind(o, GE.n), k = h.side === 'out' ? g.a : g.b, i = keys.indexOf(k);
+    const other = h.side === 'out' ? (i > 0 ? { a: keys[i - 1], b: k } : null) : (i + 1 < keys.length ? { a: k, b: keys[i + 1] } : null);
+    if (other && other.a.e !== 'hold' && other.a.e !== 'auto') { other.dt = other.b.t - other.a.t; other.avg = other.dt > 1e-6 ? gDist(kind, other.a.v, other.b.v) / other.dt : 0; setSpeed(other, h.side === 'out' ? 'in' : 'out', v); }
+  }
+  saveLocal(); frame();
+});
+window.addEventListener('mouseup', () => { if (GD) { const was = !!GD.h; GD = null; if (was) changed(); else frame(); } });
+$('bGraph').onclick = () => { GE.on = !GE.on; geSave(); frame(); };
+$('gsplit').addEventListener('mousedown', e => {
+  e.preventDefault(); const r = tl.getBoundingClientRect();
+  const mv = ev => { GE.w = clamp((r.right - ev.clientX) / (r.width - LBL), 0.25, 0.85); frame(); }, up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); geSave(); };
+  window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+});
 // ---------- полоска значков интерполяции у выбранного ключа ----------
 const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ...PRESETS.slice(1, 13).map(([n, e]) => ['вход / выход: ' + n, e]), ['Скачок', 'hold']];
 function applyE(e) {
@@ -890,7 +985,7 @@ function frame() {
   if (selKey && selKey.nav !== undefined && Math.abs(T - selKey.nav) > 1e-6) { selKey = null; drawInsp(); }      // ушли с ключа, на который перешли стрелкой, — выделение снимается
   const st = apply(T);
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
-  renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
+  renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL(); drawGraph();
   { const ts = selTimes().filter(t => Math.abs(t - T) > 1e-3), e = $('kchip'); e.style.display = ts.length ? '' : 'none'; if (ts.length) e.textContent = 'Правка идёт в выделенный ключ: ' + ts.map(t => t.toFixed(2) + ' с').join(', ') + ' · Esc — снять выделение'; }
   const s = st.sh.s;
   layoutTL(); if (!SUBED) { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
@@ -917,6 +1012,7 @@ map.addEventListener('contextmenu', e => e.preventDefault());
 map.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, map);
   if (e.button !== 0) { drag = { pan: [px, py, MV.cx, MV.cy] }; return; }
+  if (e.altKey) { const k = pathKeyAt(px, py); if (k) { push(); if (k.sm) delete k.sm; else k.sm = 1; changed(); return; } }      // Option + клик по точке пути: угол ↔ плавная дуга
   const h = hit(px, py);
   if (h && h.kind === 'cam') { sel = { kind: 'cam', part: h.part }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
   else if (h && h.kind === 'look') drag = { look: h.id, moved: false };
@@ -1249,4 +1345,4 @@ window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
 rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, GE, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
