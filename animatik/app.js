@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211535';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212251';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -942,9 +942,15 @@ window.addEventListener('mousemove', e => {
     const [px] = mpos(e, tl);
     if (drag.tl === 'scrub') { T = snap(clamp(x2t(px), 0, total() - 1 / FPS)); scrubAudio(); }
     else if (drag.tl.row) {
-      const r = drag.tl.row, o = selObj(), lim = 1e9, lo = o.kind === 'cam' ? -600 : 0, t = clamp(R3(snap(x2t(px) - r.off)), lo, lim); once();
-      if (r.n === 'sum') { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
-      else if (drag.tl.group.length > 1) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = clamp(R3(snap(t0 + dt)), lo, lim); }
+      const r = drag.tl.row, o = selObj(), lim = 1e9, lo = o.kind === 'cam' ? -600 : 0, t = clamp(R3(snap(x2t(px) - r.off)), lo, lim);
+      if (drag.tl.dup && !drag.moved) {          // Option + тянуть: тянем копии, оригиналы остаются на месте
+        if (Math.abs(t - drag.tl.t0) < 1e-6) return; once();
+        const src = r.n === 'sum' ? keysAt(o, drag.tl.t0) : drag.tl.group.length > 1 ? drag.tl.group.map(q => q[0]) : [drag.tl.key], cl = dupKeys(o, src);
+        multi.clear(); cl.forEach(c => multi.add(c)); drag.tl.group = cl.map(c => [c, c.t]); drag.tl.key = cl[0]; drag.tl.copied = true;
+      }
+      once();
+      if (r.n === 'sum' && !drag.tl.copied) { const t0 = drag.tl.t0; for (const n in o.tr) for (const k of o.tr[n]) if (Math.abs(k.t - t0) < 1e-4) k.t = t; drag.tl.t0 = t; selKey = { sum: t }; }
+      else if (drag.tl.group.length > 1 || drag.tl.copied) { const dt = t - drag.tl.t0; for (const [q, t0] of drag.tl.group) q.t = clamp(R3(snap(t0 + dt)), lo, lim); }
       else drag.tl.key.t = t;
     } else if (drag.tl.edge !== undefined) {
       const i = drag.tl.edge, s = SC.shots[i], st = shotStart(i), d = Math.max(0.5, snap(x2t(px) - st)); once();
@@ -1013,7 +1019,7 @@ tl.addEventListener('mousedown', e => {
       else if (!multi.has(k)) { multi.clear(); multi.add(k); }
       selKey = { tr: h.row.n, i: h.j };
     }
-    drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]), shot: shotAt(T).s }, moved: false };
+    drag = { tl: { row: h.row, key: k, t0: k.t, group: [...multi].map(q => [q, q.t]), shot: shotAt(T).s, dup: e.altKey }, moved: false };
   } else if (h) drag = { tl: h, moved: false };
   else if (py < drawTL.yK - 12) { drag = { tl: 'scrub' }; T = snap(clamp(x2t(Math.max(px, LBL)), 0, total() - 1 / FPS)); }
   else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
@@ -1036,6 +1042,29 @@ $('bPlay').onclick = () => { if (!playing && T >= total() - 0.05) T = 0; playing
 $('bHero').onclick = () => { const name = prompt('Имя персонажа', 'ГЕРОЙ'); if (!name) return; push(); const id = uniq(name, SC.heroes); const pal = [[0.85, 0.55, 0.12], [0.15, 0.3, 0.6], [0.35, 0.45, 0.35], [0.85, 0.12, 0.12], [0.5, 0.25, 0.6], [0.95, 0.82, 0.1], [0.9, 0.45, 0.6]]; const pose = T > 0.01 ? [{ t: 0, v: 'off' }, { t: R3(T), v: 'stand' }] : [{ t: 0, v: 'stand' }]; SC.heroes.push({ id, color: pal[SC.heroes.length % pal.length], kid: false, tr: { pos: [{ t: R3(T), v: [R3(MV.cx), R3(MV.cy)] }], rot: [], head: [], pose }, sw: { pos: 0, rot: 0, head: 0, pose: 1 } }); sel = { kind: 'hero', id }; selKey = null; changed(true); };
 $('bProp').onclick = () => { const name = prompt('Название предмета', 'ПРЕДМЕТ'); if (!name) return; push(); const id = uniq(name, SC.props); SC.props.push({ id, shape: 'box', size: [0.3, 0.2, 0.12], color: [0.95, 0.93, 0.88], tr: { pos: [{ t: R3(T), v: [R3(MV.cx), R3(MV.cy), 0.84] }], rot: [], vis: T > 0.01 ? [{ t: 0, v: 0 }, { t: R3(T), v: 1 }] : [] } }); sel = { kind: 'prop', id }; selKey = null; changed(true); };
 $('bShot').onclick = () => { push(); const sh = shotAt(T), c = CS(sh.s, sh.ts), end = sh.start + sh.s.dur; ripple(end, 3); const n = uniq(String(sh.s.id) + '_1', SC.shots); SC.shots.splice(sh.i + 1, 0, { id: n, dur: 3, plan: sh.s.plan, act: '', tr: { pos: [{ t: 0, v: c.pos.map(R3) }], aim: [{ t: 0, v: c.aim.map(R3) }], lens: [{ t: 0, v: Math.round(c.lens) }] } }); T = end; sel = { kind: 'cam' }; selKey = null; fitTL(); drawList(); changed(); };
+const keysAt = (o, t) => { const out = []; for (const n in o.tr) if ((o.own.sw || {})[n]) for (const k of o.tr[n]) if (Math.abs(k.t - t) < 1e-4) out.push(k); return out; };
+function dupKeys(o, src) { const out = []; for (const k of src) for (const n in o.tr) if (o.tr[n].includes(k)) { const c = JSON.parse(JSON.stringify(k)); o.tr[n].push(c); out.push(c); } return out; }
+function pickedKeys(o) {               // что выделено на таймлайне: несколько ключей, общий ключ момента или один ключ
+  if (multi.size) { const out = []; for (const n in o.tr) for (const k of o.tr[n]) if (multi.has(k)) out.push([n, k]); return out; }
+  if (selKey && selKey.sum !== undefined) { const out = []; for (const n in o.tr) if ((o.own.sw || {})[n]) for (const k of o.tr[n]) if (Math.abs(k.t - selKey.sum) < 1e-4) out.push([n, k]); return out; }
+  if (selKey && selKey.tr !== undefined && o.tr[selKey.tr] && o.tr[selKey.tr][selKey.i]) return [[selKey.tr, o.tr[selKey.tr][selKey.i]]];
+  return [];
+}
+let KCLIP = null;
+function copyKeys() {
+  const o = selObj(); if (!o) return; const ks = pickedKeys(o); if (!ks.length) return toast('Выдели ключи на таймлайне, чтобы скопировать');
+  const t0 = Math.min(...ks.map(([, k]) => k.t)); KCLIP = ks.map(([n, k]) => ({ n, dt: R3(k.t - t0), k: JSON.parse(JSON.stringify(k)) }));
+  toast('Скопировано ключей: ' + ks.length + '. Cmd+V вставит их с места плейхеда');
+}
+function pasteKeys() {
+  const o = selObj(); if (!o || !KCLIP) return; const fit = KCLIP.filter(q => o.tr[q.n]); if (!fit.length) return toast('У этого объекта нет таких параметров');
+  push(); const base = R3(T - o.off); multi.clear(); o.own.sw = o.own.sw || {};
+  for (const q of fit) {
+    const ks = o.tr[q.n], t = R3(base + q.dt), old = ks.findIndex(k => Math.abs(k.t - t) < 1e-4), c = { ...JSON.parse(JSON.stringify(q.k)), t };
+    if (old >= 0) ks.splice(old, 1, c); else ks.push(c); sortT(ks); o.own.sw[q.n] = 1; multi.add(c);
+  }
+  selKey = null; changed(); toast('Вставлено ключей: ' + fit.length);
+}
 function delKey() {
   const o = selObj(); if (!o || (!selKey && !multi.size)) return; push(); if (!selKey) selKey = {};
   const drop = (n, k) => { const ks = o.tr[n]; if (ks.length < 2 && (o.kind === 'cam' || n === 'pos')) return; ks.splice(ks.indexOf(k), 1); };
@@ -1122,7 +1151,7 @@ $('cPlate').onchange = frame; $('cSub').onchange = frame;
 window.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (modal) { e.preventDefault(); if (e.code === 'Escape') modalEnd(false); else if (e.code === 'Enter') modalEnd(true); else if ('KeyX KeyY KeyZ'.includes(e.code)) { modal.axis = modal.axis === e.code[3].toLowerCase() ? null : e.code[3].toLowerCase(); modalHint(); modalMove(); } return; }
-  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } return; }
+  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } if (e.code === 'KeyC') { e.preventDefault(); copyKeys(); } if (e.code === 'KeyV') { e.preventDefault(); pasteKeys(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
