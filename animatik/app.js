@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211456';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211504';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -239,7 +239,9 @@ function drawMap(st) {
   mx.setLineDash([4, 4]); mx.beginPath(); mx.moveTo(cx, cy); mx.lineTo(ax, ay); mx.stroke(); mx.setLineDash([]);
   if (sel && sel.kind === 'cam' && st.sh.s.tr.pos.length > 1) {        // путь камеры
     mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath();
-    st.sh.s.tr.pos.forEach((k, i) => { const [kx, ky] = w2s(k.v[0], k.v[1]); i ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky); }); mx.stroke();
+    const cs = st.sh.s, wk = cs.tr.pos.map(k => { const o = bindOff(cs, 'pos', k.t, SC, st.sh.start); return [k, ...w2s(k.v[0] + o[0], k.v[1] + o[1])]; });
+    wk.forEach(([, kx, ky], i) => i ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky)); mx.stroke();
+    for (const [k, kx, ky] of wk) { const on = selIn(cs.tr.pos).includes(k), q = (on ? 5 : 3) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; mx.fillRect(kx - q, ky - q, q * 2, q * 2); }
   }
   mx.fillStyle = '#27d3e6'; mx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
   mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; mx.fill();
@@ -252,7 +254,7 @@ function drawMap(st) {
       mx.strokeStyle = 'rgba(255,210,60,.6)'; mx.beginPath(); let pen = false;
       h.tr.pos.forEach(k => { const [kx, ky] = w2s(k.v[0], k.v[1]); pen ? mx.lineTo(kx, ky) : mx.moveTo(kx, ky); pen = k.e !== 'hold'; });
       mx.stroke();
-      for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); mx.fillStyle = '#ffd23c'; mx.fillRect(kx - 3 * DPR, ky - 3 * DPR, 6 * DPR, 6 * DPR); }
+      { const sk = selIn(h.tr.pos); for (const k of h.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]), on = sk.includes(k), q = (on ? 5 : 3) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; mx.fillRect(kx - q, ky - q, q * 2, q * 2); } }
     }
     if (isSel && s.look) { const [lx, ly] = w2s(s.look[0], s.look[1]); mx.strokeStyle = 'rgba(255,255,255,.55)'; mx.setLineDash([4 * DPR, 4 * DPR]); mx.beginPath(); mx.moveTo(px, py); mx.lineTo(lx, ly); mx.stroke(); mx.setLineDash([]);
       if (lookMode(h) === 'pt') { mx.beginPath(); mx.arc(lx, ly, 5 * DPR, 0, 7); mx.fillStyle = '#ffd23c'; mx.fill(); mx.strokeStyle = '#000a'; mx.stroke(); } }
@@ -361,7 +363,26 @@ const STEP = { pose: 1, vis: 1, lookTo: 1 };
 function ensureSW(sc) { for (const o of [...sc.heroes, ...sc.props, ...sc.shots]) { o.sw = o.sw || {}; for (const n in o.tr) if (o.sw[n] === undefined) o.sw[n] = STEP[n] || o.tr[n].length > 1 ? 1 : 0; } return sc; }
 function owner(keys) { for (const o of [...SC.heroes, ...SC.props, ...SC.shots]) for (const n in o.tr) if (o.tr[n] === keys) return [o, n]; return null; }
 const isOn = keys => { const w = owner(keys); return !!(w && w[0].sw && w[0].sw[w[1]]); };
+// Если на таймлайне выделены ключи этого параметра, правка идёт в них, а не в текущий кадр:
+// при перетаскивании — сдвигом на столько же, насколько сдвинули объект; при выборе значения — само значение.
+const REL = new Map();
+function selIn(keys) {
+  const sum = selKey && selKey.sum !== undefined; if (!multi.size && !sum) return []; const o = selObj(); if (!o) return [];
+  let own = false; for (const n in o.tr) if (o.tr[n] === keys) own = true; if (!own) return [];
+  return keys.filter(k => multi.has(k) || (sum && Math.abs(k.t - selKey.sum) < 1e-4));
+}
+function selTimes() { const o = selObj(), out = new Set(); if (o) for (const n in o.tr) for (const k of selIn(o.tr[n])) out.add(R3(k.t + o.off)); return [...out].sort((a, b) => a - b); }
 function setVal(keys, t, v, force) {
+  if (!force) {
+    const ks = selIn(keys);
+    if (ks.length) {
+      if ((drag || modal) && typeof v !== 'string') {
+        const last = REL.has(keys) ? REL.get(keys) : val(keys, t, Array.isArray(v) ? 'vec' : 'num', v); REL.set(keys, Array.isArray(v) ? v.slice() : v);
+        for (const k of ks) k.v = Array.isArray(v) ? k.v.map((x, i) => R3(x + v[i] - last[i])) : R3(k.v + v - last);
+      } else for (const k of ks) k.v = Array.isArray(v) ? v.slice() : v;
+      return ks[0];
+    }
+  }
   let k = findKey(keys, t);
   if (force) { const w = owner(keys); if (w) (w[0].sw = w[0].sw || {})[w[1]] = 1; }
   if (!k && !force && !isOn(keys)) k = keys[0];
@@ -703,6 +724,14 @@ document.querySelectorAll('[data-split]').forEach(sp => sp.addEventListener('mou
 }));
 document.querySelectorAll('[data-split]').forEach(sp => sp.addEventListener('dblclick', () => { const k = sp.dataset.split; LAY[k] = { map: 0, side: 250, tl: 236 }[k]; layoutTL(); try { localStorage.setItem('anim_layout', JSON.stringify(LAY)); } catch (e) { } }));
 
+function keyNav(dir) {                // к предыдущему или следующему ключу выбранного объекта; без объекта — по склейкам
+  const o = selObj(), sh = shotAt(T); let ts = [];           // [время плейхеда, время ключа внутри объекта]
+  if (o) ts = sumTimes(o.tr, o.own.sw).map(t => [o.kind === 'cam' ? clamp(R3(t + o.off), sh.start, R3(sh.start + sh.s.dur - 1 / FPS)) : R3(t + o.off), t]);
+  if (!ts.length) { let t = 0; for (const q of SC.shots) { ts.push([R3(t), null]); t += q.dur; } }
+  ts.sort((a, b) => a[0] - b[0]); const nx = dir > 0 ? ts.find(q => q[0] > T + 1e-3) : [...ts].reverse().find(q => q[0] < T - 1e-3);
+  if (!nx) return; playing = false; T = clamp(nx[0], 0, total() - 1 / FPS); multi.clear(); selKey = nx[1] === null ? null : { sum: nx[1], nav: T };      // ключ сразу выделен: правки пойдут в него
+  drawInsp(); frame();
+}
 // ---------- полоска значков интерполяции у выбранного ключа ----------
 const KB = [['Линейно', LINEAR], ['Авто-Безье: без остановки в ключе', 'auto'], ...PRESETS.slice(1, 13).map(([n, e]) => ['вход / выход: ' + n, e]), ['Скачок', 'hold']];
 function applyE(e) {
@@ -783,7 +812,8 @@ function drawTL() {
     }
   }
   if (!o) { tx.fillStyle = '#8a939c'; tx.fillText('Выбери персонажа, предмет или камеру — здесь появятся ключи по параметрам', LBL + 6, yK + 2); }
-  ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 13 ? o.name.slice(0, 12) + '…' : o.name), 8, r.y); });
+  ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 8 ? o.name.slice(0, 7) + '…' : o.name), 8, r.y); });
+  if (ROWS.length) { const y = ROWS[0].y; tx.fillStyle = '#e6e9ec'; for (const [x, d] of [[LBL - 34, -1], [LBL - 16, 1]]) { tx.beginPath(); tx.moveTo(x - 4 * d, y - 5); tx.lineTo(x + 4 * d, y); tx.lineTo(x - 4 * d, y + 5); tx.closePath(); tx.fill(); tx.fillRect(x + 4 * d - (d > 0 ? 0 : 1.5), y - 5, 1.5, 10); } }
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
   if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(39,211,230,.12)'; tx.strokeStyle = '#27d3e6'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
   function diamond(x, y, on, sum, tin, tout) {
@@ -808,9 +838,11 @@ function tlHit(px, py) {
 
 // ---------- кадр ----------
 function frame() {
+  if (selKey && selKey.nav !== undefined && Math.abs(T - selKey.nav) > 1e-6) { selKey = null; drawInsp(); }      // ушли с ключа, на который перешли стрелкой, — выделение снимается
   const st = apply(T);
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
   renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
+  { const ts = selTimes().filter(t => Math.abs(t - T) > 1e-3), e = $('kchip'); e.style.display = ts.length ? '' : 'none'; if (ts.length) e.textContent = 'Правка идёт в выделенный ключ: ' + ts.map(t => t.toFixed(2) + ' с').join(', ') + ' · Esc — снять выделение'; }
   const s = st.sh.s;
   layoutTL(); { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
@@ -840,6 +872,7 @@ map.addEventListener('mousedown', e => {
   if (h && h.kind === 'cam') { sel = { kind: 'cam', part: h.part }; selKey = null; drag = { cam: h.part, moved: false }; drawList(); drawInsp(); }
   else if (h && h.kind === 'look') drag = { look: h.id, moved: false };
   else if (h) { if (!sel || sel.kind !== h.kind || sel.id !== h.id) selKey = null; sel = { kind: h.kind, id: h.id }; drag = { obj: h, moved: false }; drawList(); drawInsp(); }
+  else if (multi.size || selKey) { multi.clear(); selKey = null; drawInsp(); }      // клик в пустое место карты снимает выделение ключей
   else if (sel && sel.kind === 'hero') { const [wx, wy] = s2w(px, py); walk(hero(sel.id), wx, wy); }
   else if (sel && sel.kind === 'prop') { const [wx, wy] = s2w(px, py); push(); const p = prop(sel.id), q = val(p.tr.pos, T, 'vec', [0, 0, 0.8]); if (!step(p.tr.vis, T, 1)) setVal(p.tr.vis, T, 1, true); setVal(p.tr.pos, T, [R3(wx), R3(wy), q[2]]); changed(); }
   frame();
@@ -930,6 +963,7 @@ tl.addEventListener('dblclick', e => {
 });
 tl.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, tl);
+  if (px < LBL - 6 && px > LBL - 46 && ROWS.length && Math.abs(py - ROWS[0].y) < 10) return keyNav(px < LBL - 25 ? -1 : 1);
   if (px < LBL - 6) { const l = LANES.find(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2); if (l) { $('cSub').checked = !$('cSub').checked; return frame(); } }
   const c = px > LBL - 6 ? clipHit(px, py) : null;
   if (c && c.kind) { const q = (c.kind === 'sub' ? SC.subs : SC.audio)[c.i]; selClip = { kind: c.kind, i: c.i }; multi.clear(); selKey = null; drag = { clip: { q, part: c.part, x0: px, t0: q.t, d0: q.d }, moved: false }; drawInsp(); return frame(); }
@@ -993,7 +1027,7 @@ window.addEventListener('mousemove', e => { mouse = [e.clientX, e.clientY]; if (
 function modalStart(type) {
   const o = selObj(); if (!o || playing) return;
   if (type === 'S' && o.kind !== 'prop') return;
-  push(); const sh = shotAt(T);
+  push(); REL.clear(); const sh = shotAt(T);
   if (o.kind === 'cam' && (type === 'R' || (sel && sel.part === 'aim'))) aimManual(sh.s);
   modal = { type, axis: null, start: mouse.slice(), kind: o.kind,
     pos: o.kind === 'hero' ? val(o.tr.pos, T, 'vec', [0, 0]).slice() : o.kind === 'prop' ? val(o.tr.pos, T, 'vec', [0, 0, 0.8]).slice() : CS(sh.s, sh.ts).pos.slice(),
@@ -1025,6 +1059,7 @@ function modalMove() {
   frame();
 }
 function modalEnd(ok) { if (!modal) return; modal = null; $('modal').style.display = 'none'; if (!ok) return doUndo(); changed(true); }
+window.addEventListener('mousedown', () => REL.clear(), true);
 window.addEventListener('mousedown', e => { if (!modal) return; e.stopPropagation(); e.preventDefault(); modalEnd(e.button === 0); }, true);
 function doUndo() { if (!undo.length) return; SC = JSON.parse(undo.pop()); selKey = null; selClip = null; loadAudioAll(); if (sel && sel.kind === 'hero' && !hero(sel.id)) sel = null; if (sel && sel.kind === 'prop' && !prop(sel.id)) sel = null; T = Math.min(T, total() - 1 / FPS); rebuild(); saveLocal(); drawInsp(); frame(); }
 $('bUndo').onclick = doUndo;
@@ -1053,6 +1088,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
   if (e.code === 'Backslash') { fitTL(); return frame(); }
+  if (e.code === 'KeyJ') return keyNav(-1);
+  if (e.code === 'KeyK') return keyNav(1);
+  if (e.code === 'Escape' && (multi.size || selKey)) { multi.clear(); selKey = null; drawInsp(); return frame(); }
   if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setView(['top', 'front', 'side'][+e.code[5] - 1]);
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delKey(); }
