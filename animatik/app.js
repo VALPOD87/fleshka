@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212251';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212254';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -696,6 +696,26 @@ function clipHit(px, py) {
   return null;
 }
 function addSub(t) { push(); SC.subs = SC.subs || []; const nx = SC.subs.filter(q => q.t > t).sort((a, b) => a.t - b.t)[0], d = Math.max(0.3, Math.min(2.5, nx ? nx.t - t : 9)); const q = { t: R3(t), d: R3(d), text: 'Реплика' }; SC.subs.push(q); SC.subs.sort((a, b) => a.t - b.t); selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; changed(); setTimeout(() => { const e = $('cText'); if (e) { e.focus(); e.select(); } }, 30); }
+// ---------- правка титра прямо в кадре ----------
+let SUBED = null;                      // { q, old } — титр, который сейчас правят в кадре
+const subEl = $('sub');
+function subSelect() { const q = subAt(T); if (!q) return null; selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; drawInsp(); frame(); return q; }
+subEl.addEventListener('mousedown', e => { e.stopPropagation(); if (!SUBED) subSelect(); });
+subEl.addEventListener('dblclick', e => {
+  e.stopPropagation(); if (SUBED) return; playing = false; const q = subSelect(); if (!q) return;
+  SUBED = { q, old: q.text }; subEl.contentEditable = 'true'; subEl.classList.add('ed'); subEl.focus();
+  const r = document.createRange(); r.selectNodeContents(subEl); r.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+});
+function subDone(ok) {
+  if (!SUBED) return; const { q, old } = SUBED, txt = subEl.innerText.replace(/\n+$/, '').trim(); SUBED = null; subEl.contentEditable = 'false'; subEl.classList.remove('ed');
+  if (ok && txt && txt !== old) { q.text = old; push(); q.text = txt; changed(); } else { subEl.textContent = old; frame(); }
+}
+subEl.addEventListener('keydown', e => {
+  e.stopPropagation();
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); subEl.blur(); }
+  else if (e.key === 'Escape') { e.preventDefault(); SUBED.cancel = true; subEl.blur(); }
+});
+subEl.addEventListener('blur', () => subDone(!(SUBED && SUBED.cancel)));
 function splitSub() {                 // разрезать титр: время — по плейхеду, текст — по курсору в поле
   if (!selClip || selClip.kind !== 'sub') return; const q = SC.subs[selClip.i], ta = $('cText'); if (!q) return;
   let t = T > q.t + 0.15 && T < q.t + q.d - 0.15 ? R3(snap(T)) : R3(snap(q.t + q.d / 2)); if (q.d < 0.4) return toast('Титр слишком короткий, чтобы резать');
@@ -873,7 +893,7 @@ function frame() {
   renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL();
   { const ts = selTimes().filter(t => Math.abs(t - T) > 1e-3), e = $('kchip'); e.style.display = ts.length ? '' : 'none'; if (ts.length) e.textContent = 'Правка идёт в выделенный ключ: ' + ts.map(t => t.toFixed(2) + ' с').join(', ') + ' · Esc — снять выделение'; }
   const s = st.sh.s;
-  layoutTL(); { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
+  layoutTL(); if (!SUBED) { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
   $('plate').style.display = $('cPlate').checked ? '' : 'none';
   $('plate').innerHTML = `<b>${esc(s.id)} · ${s.dur.toFixed(1)} с · ${esc(s.plan)}</b><span>${esc(s.act)}</span>`;
   $('tc').textContent = `${T.toFixed(2)} / ${total().toFixed(2)} с`;
@@ -1149,7 +1169,7 @@ $('bOpen').onclick = async () => {
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const s = JSON.parse(await f.text()); if (!s.shots || !s.shots.length) throw 0; s.name = s.name || f.name.replace(/\.scene\.json$|\.json$/, ''); setScene(s); } catch (err) { alert('Не удалось прочитать файл сцены.'); } e.target.value = ''; };
 $('cPlate').onchange = frame; $('cSub').onchange = frame;
 window.addEventListener('keydown', e => {
-  if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
   if (modal) { e.preventDefault(); if (e.code === 'Escape') modalEnd(false); else if (e.code === 'Enter') modalEnd(true); else if ('KeyX KeyY KeyZ'.includes(e.code)) { modal.axis = modal.axis === e.code[3].toLowerCase() ? null : e.code[3].toLowerCase(); modalHint(); modalMove(); } return; }
   if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } if (e.code === 'KeyC') { e.preventDefault(); copyKeys(); } if (e.code === 'KeyV') { e.preventDefault(); pasteKeys(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
