@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211504';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211527';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -404,6 +404,7 @@ function ripple(t0, dt) {            // сдвинуть всё, что позж
   const mv = ks => { for (const k of ks || []) if (k.t >= t0 - 1e-6) k.t = R3(k.t + dt); };
   for (const o of [...SC.heroes, ...SC.props]) for (const n in o.tr) mv(o.tr[n]);
   for (const s of SC.statics) { mv(s.keys); mv(s.ckeys); }
+  for (const q of SC.subs || []) if (q.t >= t0 - 1e-6) q.t = R3(q.t + dt);          // титры едут вместе с действием
 }
 function sumTimes(tr, sw) { const s = new Set(); for (const n in tr) if (!sw || sw[n]) for (const k of tr[n]) s.add(R3(k.t)); return [...s].sort((a, b) => a - b); }
 function curKey() {                  // выбранный ключ дорожки
@@ -825,7 +826,19 @@ function drawTL() {
     }
     tx.fillStyle = on ? '#27d3e6' : (sum ? '#c9d0d6' : '#fff'); tx.fill();
   }
+  if (HOVCUT >= 0 && HOVCUT < SC.shots.length) {          // кружок с плюсом на склейке: вставить шот
+    let a = 0; for (let j = 0; j <= HOVCUT; j++) a += SC.shots[j].dur; const x = t2x(a), y = 9;
+    if (x > LBL) { tx.beginPath(); tx.arc(x, y, 8, 0, 7); tx.fillStyle = '#27d3e6'; tx.fill(); tx.strokeStyle = '#04252a'; tx.lineWidth = 2; tx.beginPath(); tx.moveTo(x - 4, y); tx.lineTo(x + 4, y); tx.moveTo(x, y - 4); tx.lineTo(x, y + 4); tx.stroke(); tx.lineWidth = 1; }
+  }
   drawTL.yS = yS; drawTL.hS = hS; placeKbar();
+}
+let HOVCUT = -1;                      // склейка под курсором: индекс шота слева от неё
+function cutAt(px, py) { if (py > drawTL.yS + drawTL.hS + 4 || px < LBL) return -1; let a = 0; for (let i = 0; i < SC.shots.length; i++) { a += SC.shots[i].dur; if (Math.abs(px - t2x(a)) < 14) return i; } return -1; }
+function insertShot(i, dur = 3) {      // новый шот после шота i: камера как в конце соседа слева, всё правее сдвигается
+  push(); let end = 0; for (let j = 0; j <= i; j++) end += SC.shots[j].dur; const s0 = SC.shots[i], c = CS(s0, s0.dur - 1 / FPS);
+  ripple(end, dur); const base = String(s0.id).split('.')[0]; let n = 1; while (SC.shots.some(q => String(q.id) === base + '.' + n)) n++;
+  SC.shots.splice(i + 1, 0, { id: base + '.' + n, dur, plan: '', act: '', tr: { pos: [{ t: 0, v: c.pos.map(R3) }], aim: [{ t: 0, v: c.aim.map(R3) }], lens: [{ t: 0, v: Math.round(c.lens) }] }, sw: { pos: 0, aim: 0, lens: 0 } });
+  T = end + 1e-6; sel = { kind: 'cam' }; selKey = null; multi.clear(); drawList(); changed();
 }
 function tlHit(px, py) {
   for (const r of ROWS) if (Math.abs(py - r.y) < 10) for (let j = 0; j < r.keys.length; j++) if (Math.abs(px - t2x(r.keys[j].t + r.off)) < 8) return { row: r, j };
@@ -963,6 +976,7 @@ tl.addEventListener('dblclick', e => {
 });
 tl.addEventListener('mousedown', e => {
   const [px, py] = mpos(e, tl);
+  { const hc = cutAt(px, py); if (hc >= 0 && py < 18) { let a = 0; for (let j = 0; j <= hc; j++) a += SC.shots[j].dur; if (Math.abs(px - t2x(a)) < 9) { HOVCUT = -1; return insertShot(hc); } } }
   if (px < LBL - 6 && px > LBL - 46 && ROWS.length && Math.abs(py - ROWS[0].y) < 10) return keyNav(px < LBL - 25 ? -1 : 1);
   if (px < LBL - 6) { const l = LANES.find(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2); if (l) { $('cSub').checked = !$('cSub').checked; return frame(); } }
   const c = px > LBL - 6 ? clipHit(px, py) : null;
@@ -989,7 +1003,8 @@ tl.addEventListener('mousedown', e => {
   else { if (!e.shiftKey) { multi.clear(); selKey = null; } drag = { box: [px, py] }; BOX = [px, py, px, py]; }       // рабочая область ключей: рамка выделения
   drawInsp(); frame();
 });
-tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); const c = clipHit(px, py); tl.style.cursor = px < LBL - 6 && LANES.some(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2) ? 'pointer' : c && c.kind ? (c.part === 'body' ? 'grab' : 'ew-resize') : h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
+tl.addEventListener('mouseleave', () => { if (HOVCUT >= 0) { HOVCUT = -1; frame(); } });
+tl.addEventListener('mousemove', e => { const [px, py] = mpos(e, tl), h = tlHit(px, py); { const hc = drag ? -1 : cutAt(px, py); if (hc !== HOVCUT) { HOVCUT = hc; frame(); } } const c = clipHit(px, py); tl.style.cursor = px < LBL - 6 && LANES.some(q => q.kind === 'sub' && py >= q.y - 2 && py <= q.y + q.h + 2) ? 'pointer' : c && c.kind ? (c.part === 'body' ? 'grab' : 'ew-resize') : h ? (h.edge !== undefined ? 'ew-resize' : 'pointer') : 'default'; });
 tl.addEventListener('wheel', e => { e.preventDefault(); const [px] = mpos(e, tl), t = x2t(px); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) TV.off = Math.max(0, TV.off + (e.deltaX || e.deltaY) / TV.pps); else { TV.pps = clamp(TV.pps * (e.deltaY < 0 ? 1.2 : 0.83), 4, 240); TV.off = Math.max(0, t - (px - LBL) / TV.pps); } frame(); }, { passive: false });
 
 window.addEventListener('mousedown', e => { if (selClip && e.target !== tl && !e.target.closest('#insp')) { selClip = null; drawInsp(); frame(); } }, true);
