@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211534';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12211535';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -717,8 +717,8 @@ function drawClipInsp() {
 <div class="row"><label><input type="checkbox" id="cM" ${c.mute ? 'checked' : ''}> заглушить</label></div>
 <div class="row"><button id="cRe">Заменить файл</button><button id="cDel">Удалить дорожку</button></div><div class="dim">Длина ${c.dur} с. Тяни дорожку на таймлайне, чтобы сдвинуть по времени.</div>`;
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
-  on('cText', 'input', e => { c.text = e.target.value; saveLocal(); frame(); });
-  on('cText', 'focus', () => push());
+  let typed = false; on('cText', 'input', e => { if (!typed) { typed = true; push(); } c.text = e.target.value; saveLocal(); frame(); });
+  on('cText', 'blur', () => { typed = false; });
   on('cT', 'change', e => { push(); c.t = R3(+e.target.value || 0); saveLocal(); frame(); });
   on('cD', 'change', e => { push(); c.d = R3(Math.max(0.2, +e.target.value || 0.2)); saveLocal(); frame(); });
   on('cG', 'input', e => { c.gain = +e.target.value; $('cGv').textContent = Math.round(c.gain * 100) + '%'; saveLocal(); if (playing) startAudio(); frame(); });
