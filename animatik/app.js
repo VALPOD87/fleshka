@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12222255';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12222306';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -458,7 +458,7 @@ function drawInsp() {
     const c = CS(s, sh.ts);
     const opt = (v, n, cur) => `<option value="${esc(String(v))}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`;
     const refs = [...SC.heroes.map(h => ['hero:' + h.id, h.id]), ...SC.props.map(p => ['prop:' + p.id, p.id])], bd = s.bind || {}, ln = Math.round(c.lens);
-    html += `<h3>Камера</h3>` + frameHTML((s.bind && s.bind.aim) || (s.fr && s.fr.ref), true) + `
+    html += `<h3>Камера</h3><div class="row"><button id="cCopy" title="Место, цель и объектив камеры в текущем кадре. Cmd+C">Копировать положение</button><button id="cPaste" ${CCLIP ? '' : 'disabled'} title="Поставить камеру этого шота так же. Cmd+V">Вставить${CCLIP ? ' из ' + esc(CCLIP.id) : ''}</button></div>` + frameHTML((s.bind && s.bind.aim) || (s.fr && s.fr.ref), true) + `
       <div class="row"><label>Объектив</label><select id="cLs">${LENSES.includes(ln) ? '' : opt(ln, ln + ' мм', ln)}${LENSES.map(v => opt(v, v + ' мм', ln)).join('')}</select>${kb('lens', s.tr.lens, sh.ts)}</div>
       <div class="row"><label>Движение</label><select id="cMove">${opt('', '— типовое —', '')}${MOVES.map((n, i) => opt(i, n, '')).join('')}</select></div>
       <div class="row"><label>Позиция</label>${kb('pos', s.tr.pos, sh.ts)}<select id="cBPos" title="Камера едет вместе с объектом">${opt('', 'свободна', bd.pos || '')}${refs.map(([v, n]) => opt(v, 'едет за: ' + n, bd.pos || '')).join('')}</select></div>
@@ -517,6 +517,8 @@ function drawInsp() {
   frameBind(el, sel && sel.kind === 'cam' ? (s.bind && s.bind.aim) || (s.fr && s.fr.ref) : sel && sel.kind === 'hero' ? 'hero:' + sel.id : sel && sel.kind === 'prop' ? 'prop:' + sel.id : null);
   on('cLs', 'change', e => camSet('lens', () => +e.target.value));
   on('cMove', 'change', e => { if (e.target.value === '') return; push(); camMove(s, +e.target.value); selKey = null; changed(); });
+  on('cCopy', 'click', copyCam);
+  on('cPaste', 'click', pasteCam);
   on('cBPos', 'change', e => { push(); setBind(s, 'pos', e.target.value); changed(); });
   on('cFine', 'toggle', e => { drawInsp.fine = e.target.open; });
   on('cZ', 'change', e => camSet('pos', v => (v[2] = +e.target.value, v)));
@@ -1219,14 +1221,23 @@ function pickedKeys(o) {               // что выделено на тайм�
   if (selKey && selKey.tr !== undefined && o.tr[selKey.tr] && o.tr[selKey.tr][selKey.i]) return [[selKey.tr, o.tr[selKey.tr][selKey.i]]];
   return [];
 }
-let KCLIP = null;
+let KCLIP = null, CCLIP = null;        // скопированы ключи или положение камеры: Cmd+V вставляет то, что скопировали последним
+function copyCam() {
+  const sh = shotAt(T), c = CS(sh.s, sh.ts); CCLIP = { pos: c.pos.map(R3), aim: c.aim.map(R3), lens: c.lens, id: sh.s.id }; KCLIP = null;
+  toast('Положение камеры шота ' + sh.s.id + ' скопировано. Перейди в другой шот и нажми Cmd+V'); drawInsp();
+}
+function pasteCam() {                  // тот же кадр в текущем шоте: место, цель, объектив; с включённым секундомером — ключом под плейхедом
+  if (!CCLIP) return; const sh = shotAt(T), s = sh.s; push(); aimManual(s);
+  camPut(s, 'pos', sh.ts, CCLIP.pos); camPut(s, 'aim', sh.ts, CCLIP.aim); setVal(s.tr.lens, sh.ts, CCLIP.lens);
+  changed(); toast('Камера из шота ' + CCLIP.id + ' вставлена в шот ' + s.id);
+}
 function copyKeys() {
-  const o = selObj(); if (!o) return; const ks = pickedKeys(o); if (!ks.length) return toast('Выдели ключи на таймлайне, чтобы скопировать');
-  const t0 = Math.min(...ks.map(([, k]) => k.t)); KCLIP = ks.map(([n, k]) => ({ n, dt: R3(k.t - t0), k: JSON.parse(JSON.stringify(k)) }));
+  const o = selObj(); if (!o) return; const ks = pickedKeys(o); if (!ks.length && o.kind === 'cam') return copyCam(); if (!ks.length) return toast('Выдели ключи на таймлайне, чтобы скопировать');
+  const t0 = Math.min(...ks.map(([, k]) => k.t)); KCLIP = ks.map(([n, k]) => ({ n, dt: R3(k.t - t0), k: JSON.parse(JSON.stringify(k)) })); CCLIP = null; drawInsp();
   toast('Скопировано ключей: ' + ks.length + '. Cmd+V вставит их с места плейхеда');
 }
 function pasteKeys() {
-  const o = selObj(); if (!o || !KCLIP) return; const fit = KCLIP.filter(q => o.tr[q.n]); if (!fit.length) return toast('У этого объекта нет таких параметров');
+  const o = selObj(); if (CCLIP && (!o || o.kind === 'cam')) return pasteCam(); if (!o || !KCLIP) return; const fit = KCLIP.filter(q => o.tr[q.n]); if (!fit.length) return toast('У этого объекта нет таких параметров');
   push(); const base = R3(T - o.off); multi.clear(); o.own.sw = o.own.sw || {};
   for (const q of fit) {
     const ks = o.tr[q.n], t = R3(base + q.dt), old = ks.findIndex(k => Math.abs(k.t - t) < 1e-4), c = { ...JSON.parse(JSON.stringify(q.k)), t };

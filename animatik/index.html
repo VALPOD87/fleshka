@@ -15,6 +15,7 @@
   input[type=number] { width:64px; } input.n3 { width:46px; padding:5px 3px; } #side label { min-width:62px; } input[type=text] { width:100%; }
   #app { display:grid; grid-template-rows:auto 1fr 236px; height:100%; }
   #bar { display:flex; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  button:disabled { opacity:.4; cursor:default; }
   #bar .sp { flex:1; } #bar b { margin-right:8px; letter-spacing:.04em; }
   #mid { display:grid; grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr) 250px; min-height:0; }
   #mapWrap, #viewWrap { position:relative; min-width:0; min-height:0; border-right:1px solid var(--line); }
@@ -114,6 +115,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12222255"></script>
+<script type="module" src="./app.js?v=12222306"></script>
 </body>
 </html>
