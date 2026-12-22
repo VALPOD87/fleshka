@@ -90,7 +90,7 @@ export function rotKeys(h) {
   return out;
 }
 const wrap180 = x => ((x % 360) + 540) % 360 - 180;
-function camAt(sc, t) { let t0 = 0; for (let i = 0; i < sc.shots.length; i++) { const q = sc.shots[i]; if (t < t0 + q.dur - 1e-9 || i === sc.shots.length - 1) return camState(q, t - t0, sc, t0).pos; t0 += q.dur; } return null; }
+function camAt(sc, t) { let t0 = 0; for (let i = 0; i < sc.shots.length; i++) { const q = sc.shots[i]; if (t < t0 + q.dur - 0.004 || i === sc.shots.length - 1) return camState(q, t - t0, sc, t0).pos; t0 += q.dur; } return null; }
 // sc нужен только для взгляда: без него голова берётся из старой дорожки «Голова»
 export function heroState(h, t, sc) {
   const pose = step(h.tr.pose, t, 'stand'); if (pose === 'off') return null;

@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12222306';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12230040';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -138,7 +138,7 @@ const total = () => SC.shots.reduce((s, x) => s + x.dur, 0);
 const shotStart = i => SC.shots.slice(0, i).reduce((s, x) => s + x.dur, 0);
 function shotAt(t) {
   let a = 0;
-  for (let i = 0; i < SC.shots.length; i++) { const s = SC.shots[i]; if (t < a + s.dur - 1e-6 || i === SC.shots.length - 1) return { i, s, start: a, ts: clamp(t - a, 0, s.dur) }; a += s.dur; }
+  for (let i = 0; i < SC.shots.length; i++) { const s = SC.shots[i]; if (t < a + s.dur - 0.004 || i === SC.shots.length - 1) return { i, s, start: a, ts: clamp(t - a, 0, s.dur) }; a += s.dur; }
 }
 const hero = id => SC.heroes.find(h => h.id === id), prop = id => SC.props.find(p => p.id === id);
 function selObj() {        // выбранный объект: его дорожки и сдвиг их времени относительно ролика
@@ -169,6 +169,21 @@ function meshOf(shape, size, color, src) {
   else g = new THREE.BoxGeometry(size[0], size[2], size[1]);
   return new THREE.Mesh(g, mat(color));
 }
+// хлопушка: форма 'burst' — вылет конфетти в момент, когда предмет становится видимым. dir — куда, n — сколько, power — м/с, spread — разброс, colors
+const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function burstOf(p) {
+  const n = p.n || 160, m = new THREE.InstancedMesh(new THREE.PlaneGeometry(p.size[0], p.size[1]), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), n), cs = p.colors || [p.color];
+  for (let i = 0; i < n; i++) { const c = cs[i % cs.length]; m.setColorAt(i, new THREE.Color(c[0], c[1], c[2])); }
+  m.frustumCulled = false; const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 10), new THREE.MeshBasicMaterial({ color: 0xfff6d8 })); m.add(f); m.userData.flash = f; return m;
+}
+function burstAt(p, m, t) {             // положение частиц считается по времени, поэтому перемотка в любую сторону даёт один и тот же кадр
+  const on = seg(p.tr.vis, t), a = Math.max(0, t - (on ? on.a.t : 0)) + 0.05, o = new THREE.Object3D(), d = V(p.dir || [0, 0, 1]).normalize(), k = 2.6;
+  for (let i = 0; i < m.count; i++) {
+    const r = j => rnd(i * 7 + j) * 2 - 1, w = (p.power || 6) * (0.35 + 0.65 * rnd(i * 7 + 6)), v = new THREE.Vector3(d.x + r(1) * (p.spread || 0.45), d.y + r(2) * (p.spread || 0.45), d.z + r(3) * (p.spread || 0.45)).normalize().multiplyScalar(w);
+    const q = (1 - Math.exp(-k * a)) / k; o.position.set(v.x * q, v.y * q - 0.38 * a * a, v.z * q); o.rotation.set(r(4) * 3 + a * 7 * r(1), r(5) * 3 + a * 6 * r(2), r(3) * 3); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+  }
+  m.instanceMatrix.needsUpdate = true; const f = m.userData.flash, u = (a - 0.05) * 24; f.visible = u < 3.5; f.scale.setScalar(1 + u * 0.35);
+}
 let M = { statics: [], heroes: {}, props: {} }, root = null;
 function rebuild() {
   if (root) scene.remove(root);
@@ -185,8 +200,8 @@ function rebuild() {
     root.add(g); M.heroes[h.id] = { g, body, head, badge };
   }
   for (const p of SC.props) {
-    const m = meshOf(p.shape || 'box', p.size, p.color);
-    for (const k of p.kids || []) { const c = meshOf('box', k.size, k.color); c.position.copy(V(k.pos)); m.add(c); }
+    const m = p.shape === 'burst' ? burstOf(p) : meshOf(p.shape || 'box', p.size, p.color, p);
+    for (const k of p.kids || []) { const c = meshOf(k.shape || 'box', k.size, k.color, k); c.position.copy(V(k.pos)); m.add(c); }
     root.add(m); M.props[p.id] = m;
   }
   drawList();
@@ -203,7 +218,7 @@ function apply(t) {
     o.head.position.y = st.base + st.hgt + (h.kid ? 0.11 : 0.14); o.head.rotation.y = st.head * Math.PI / 180; o.head.rotation.z = (st.pitch || 0) * Math.PI / 180;
     if (o.badge) o.badge.position.set(0.235, st.base + st.hgt - 0.2, -0.12);
   }
-  for (const p of SC.props) { const m = M.props[p.id], q = propState(p, t); m.visible = !!q; if (!q) continue; m.position.copy(V(q)); const r = propRot(p, t).map(d => d * Math.PI / 180); m.rotation.set(r[0], r[2], -r[1], 'YXZ'); }
+  for (const p of SC.props) { const m = M.props[p.id], q = propState(p, t); m.visible = !!q; if (!q) continue; m.position.copy(V(q)); if (p.shape === 'burst') { burstAt(p, m, t); continue; } const r = propRot(p, t).map(d => d * Math.PI / 180); m.rotation.set(r[0], r[2], -r[1], 'YXZ'); }
   const sh = shotAt(t), c = CS(sh.s, sh.ts);
   cam.fov = 2 * Math.atan((18 / c.lens) * (9 / 16)) * 180 / Math.PI; cam.updateProjectionMatrix();
   cam.position.copy(V(c.pos)); cam.up.set(0, 1, 0); cam.lookAt(V(c.aim));
@@ -1411,4 +1426,4 @@ window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
 rebuild(); ruApply(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
-window.ANIM = { setScene, GE, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
+window.ANIM = { setScene, GE, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, still: (t, w = 1280) => { renderer.setSize(w, w * 9 / 16, false); renderer.setPixelRatio(1); apply(t); renderer.render(scene, cam); return renderer.domElement.toDataURL('image/jpeg', 0.9); }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
