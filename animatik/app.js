@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12221820';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12222255';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -363,7 +363,7 @@ async function fileWrite() {
 }
 function fileLabel(x) { $('fname').textContent = FH ? '⛓ ' + FH.name + x : ''; }
 setInterval(async () => {
-  if (!FH || fhBusy || drag || modal || playing) return;
+  if (!FH || fhBusy || drag || modal || playing || GDR) return;
   try {
     const f = await FH.getFile(); if (f.lastModified <= fhMod) return;
     const sc = JSON.parse(await f.text()); if (!sc.shots || !sc.shots.length) return;
@@ -718,6 +718,52 @@ function clipHit(px, py) {
   return null;
 }
 function addSub(t) { push(); SC.subs = SC.subs || []; const nx = SC.subs.filter(q => q.t > t).sort((a, b) => a.t - b.t)[0], d = Math.max(0.3, Math.min(2.5, nx ? nx.t - t : 9)); const q = { t: R3(t), d: R3(d), text: 'Реплика' }; SC.subs.push(q); SC.subs.sort((a, b) => a.t - b.t); selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; changed(); setTimeout(() => { const e = $('cText'); if (e) { e.focus(); e.select(); } }, 30); }
+// ---------- линейки и направляющие в кадре, как в Premiere и AE ----------
+// SC.guides: [{ a: 'x' | 'y', p }] — p в пикселях кадра 1280×720. В рендер не попадают: это слой поверх окна.
+const FW = 1280, FH0 = 720, RU = { on: false, guides: true }; let GDR = null, RUM = null;
+try { Object.assign(RU, JSON.parse(localStorage.getItem('anim_rulers') || '{}')); } catch (e) { }
+const ruSave = () => { try { localStorage.setItem('anim_rulers', JSON.stringify(RU)); } catch (e) { } };
+function ruApply() { $('viewWrap').classList.toggle('ru', RU.on); $('bRul').classList.toggle('on', RU.on); $('bGde').classList.toggle('on', RU.guides); resize(); }
+function drawRulers() {
+  const box = $('gdl'), gs = RU.guides ? SC.guides || [] : [], sig = JSON.stringify(gs) + (GDR ? GDR.i : '');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.innerHTML = gs.map((g, i) => `<div class="gd ${g.a}${GDR && GDR.i === i ? ' on' : ''}" data-gi="${i}" style="${g.a === 'x' ? 'left' : 'top'}:${g.p / (g.a === 'x' ? FW : FH0) * 100}%" title="Тяни, чтобы сдвинуть. Утащи за край кадра или кликни дважды, чтобы убрать">${GDR && GDR.i === i ? `<b>${Math.round(g.p)}</b>` : ''}</div>`).join('');
+  }
+  if (!RU.on) return;
+  for (const [id, hor] of [['ruX', 1], ['ruY', 0]]) {
+    const c = $(id), r = c.getBoundingClientRect(), W = Math.round(r.width * DPR), H = Math.round(r.height * DPR); if (!W || !H) continue; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const x = c.getContext('2d'), L = hor ? r.width : r.height, D = hor ? r.height : r.width, full = hor ? FW : FH0, k = L / full, big = k * 50 >= 34 ? 50 : k * 100 >= 34 ? 100 : 200, sm = big / 10;
+    x.setTransform(DPR, 0, 0, DPR, 0, 0); x.fillStyle = '#1b2025'; x.fillRect(0, 0, r.width, r.height); x.fillStyle = '#8a939c'; x.font = '9px sans-serif';
+    for (let p = 0; p <= full; p += sm) {
+      const q = Math.min(L - 1, Math.round(p * k)), m = p % big === 0, h = m ? D : p % (big / 2) === 0 ? 6 : 3;
+      if (hor) x.fillRect(q, D - h, 1, h); else x.fillRect(D - h, q, h, 1);
+      if (m && p < full) { if (hor) x.fillText(p, q + 3, 9); else { x.save(); x.translate(9, q + 3); x.rotate(-Math.PI / 2); x.textAlign = 'right'; x.fillText(p, 0, 0); x.restore(); } }
+    }
+    if (RUM) { const q = RUM[hor ? 0 : 1] * k; x.fillStyle = '#ff5a4a'; if (q >= 0 && q <= L) hor ? x.fillRect(q, 0, 1, D) : x.fillRect(0, q, D, 1); }
+  }
+}
+const ruPos = e => { const r = $('viewBox').getBoundingClientRect(); return [(e.clientX - r.left) / r.width * FW, (e.clientY - r.top) / r.height * FH0]; };
+function gdStart(i, fresh) { GDR = { i, fresh, before: JSON.stringify(SC) }; document.body.style.cursor = SC.guides[i].a === 'x' ? 'ew-resize' : 'ns-resize'; drawRulers(); }
+for (const [id, a] of [['ruX', 'y'], ['ruY', 'x']]) $(id).addEventListener('mousedown', e => {
+  if (e.button) return; e.preventDefault(); const before = JSON.stringify(SC); if (!RU.guides) { RU.guides = true; ruSave(); $('bGde').classList.add('on'); }
+  SC.guides = SC.guides || []; SC.guides.push({ a, p: Math.round(ruPos(e)[a === 'x' ? 0 : 1]) }); gdStart(SC.guides.length - 1, true); GDR.before = before;
+});
+$('gdl').addEventListener('mousedown', e => { const el = e.target.closest('.gd'); if (!el || e.button) return; e.preventDefault(); e.stopPropagation();
+  if (e.detail === 2) { const before = JSON.stringify(SC); SC.guides.splice(+el.dataset.gi, 1); gdCommit(before); return drawRulers(); }      // двойной клик — убрать
+  gdStart(+el.dataset.gi);
+});
+function gdCommit(before) { const now = JSON.stringify(SC); if (now === before) return; undo.push(before); if (undo.length > 60) undo.shift(); redo.length = 0; saveLocal(); }
+window.addEventListener('mousemove', e => {
+  if (GDR) { const g = SC.guides[GDR.i]; g.p = Math.round(ruPos(e)[g.a === 'x' ? 0 : 1]); RUM = ruPos(e); return drawRulers(); }
+  if (RU.on) { const inside = $('viewWrap').contains(e.target); if (inside || RUM) { RUM = inside ? ruPos(e) : null; drawRulers(); } }
+});
+window.addEventListener('mouseup', () => {
+  if (!GDR) return; const { i, before } = GDR, g = SC.guides[i]; GDR = null; document.body.style.cursor = '';
+  if (g.p < 0 || g.p > (g.a === 'x' ? FW : FH0)) SC.guides.splice(i, 1);          // утащили за край — направляющей больше нет
+  gdCommit(before); drawRulers();
+});
+$('bRul').onclick = () => { RU.on = !RU.on; ruSave(); ruApply(); };
+$('bGde').onclick = () => { RU.guides = !RU.guides; ruSave(); ruApply(); };
 // ---------- правка титра прямо в кадре ----------
 let SUBED = null;                      // { q, old } — титр, который сейчас правят в кадре
 const subEl = $('sub');
@@ -992,7 +1038,7 @@ function frame() {
   if (selKey && selKey.nav !== undefined && Math.abs(T - selKey.nav) > 1e-6) { selKey = null; drawInsp(); }      // ушли с ключа, на который перешли стрелкой, — выделение снимается
   const st = apply(T);
   if (st.sh.i !== lastShot) { lastShot = st.sh.i; MV.cx = (st.c.pos[0] + st.c.aim[0]) / 2; MV.cy = (st.c.pos[1] + st.c.aim[1]) / 2; if (sel && sel.kind === 'cam') selKey = null; drawInsp(); }
-  renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL(); drawGraph();
+  renderer.render(scene, cam); drawMap(st); drawSide(st); drawTL(); drawGraph(); drawRulers();
   { const ts = selTimes().filter(t => Math.abs(t - T) > 1e-3), e = $('kchip'); e.style.display = ts.length ? '' : 'none'; if (ts.length) e.textContent = 'Правка идёт в выделенный ключ: ' + ts.map(t => t.toFixed(2) + ' с').join(', ') + ' · Esc — снять выделение'; }
   const s = st.sh.s;
   layoutTL(); if (!SUBED) { const q = $('cSub').checked && subAt(T), e = $('sub'); e.style.display = q ? '' : 'none'; if (q) e.textContent = q.text; }
@@ -1277,6 +1323,8 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); } if (e.code === 'KeyS') { e.preventDefault(); $('bSave').click(); } if (e.code === 'KeyC') { e.preventDefault(); copyKeys(); } if (e.code === 'KeyV') { e.preventDefault(); pasteKeys(); } return; }
   if (e.code === 'KeyG' || e.code === 'KeyR' || e.code === 'KeyS') { e.preventDefault(); return modalStart(e.code[3]); }
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
+  if (e.code === 'KeyL') return $('bRul').click();
+  if (e.code === 'Semicolon') return $('bGde').click();
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
   if (e.code === 'Backslash') { fitTL(); return frame(); }
   if (e.code === 'KeyJ') return keyNav(-1);
@@ -1351,5 +1399,5 @@ try { init = JSON.parse(localStorage.getItem('valpod_animatik')); } catch (e) { 
 window.addEventListener('resize', resize);
 SC = ensureSW(init && init.shots && init.shots.length ? migrate(init) : demoScene());
 SC.audio = SC.audio || []; SC.subs = SC.subs || []; loadAudioAll();
-rebuild(); resize(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
+rebuild(); ruApply(); fitTL(); drawInsp(); frame(); requestAnimationFrame(tick);
 window.ANIM = { setScene, GE, splitSub, setLook, turnTo, HS, frameOn, setAngle, setBind, CS, subj, shotAt, setView, mixAudio, AUD, render: async p => { rendering = true; const b = await render(p, await mixForRender()); rendering = false; return b ? b.size : b; }, w2s: (x, y) => w2s(x, y).map(v => v / DPR), t2x, rows: () => ROWS.map(r => ({ n: r.n, y: r.y, t: r.keys.map(k => k.t + r.off) })), get sel() { return sel; }, get selKey() { return selKey; }, get multi() { return multi.size; }, get T() { return T; }, get scene() { return SC; }, seek: t => { T = t; frame(); } };
