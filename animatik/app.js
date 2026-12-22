@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12221540';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12221820';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const R3 = v => Math.round(v * 1000) / 1000;
 const snap = t => Math.round(t * FPS) / FPS;
 const TRACKS = {
-  hero: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'ang'], ['head', 'Голова', 'ang'], ['lookTo', 'Взгляд на', 'step'], ['look', 'Точка взгляда', 'vec'], ['pose', 'Поза', 'step']],
+  hero: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'ang'], ['head', 'Голова', 'ang'], ['tilt', 'Наклон головы', 'num'], ['lookTo', 'Взгляд на', 'step'], ['look', 'Точка взгляда', 'vec'], ['pose', 'Поза', 'step']],
   prop: [['pos', 'Позиция', 'vec'], ['rot', 'Поворот', 'vec'], ['vis', 'Видимость', 'step']],
   cam: [['pos', 'Позиция', 'vec'], ['aim', 'Цель', 'vec'], ['lens', 'Объектив', 'num']],
 };
@@ -475,7 +475,8 @@ function drawInsp() {
       <div class="row"><label>Поворот</label><input type="number" id="hR" step="5" value="${st ? Math.round(st.r) : 0}">${kb('rot', h.tr.rot, T)}${h.tr.rot.length ? '<button id="hAuto" class="kbtn" title="Убрать ключи поворота: персонаж сам поворачивается по ходу">авто</button>' : '<span class="dim">авто по ходу</span>'}</div>
       <div class="row"><label>Взгляд</label>${(() => { const m = lookMode(h), o = (v, n) => `<option value="${esc(v)}" ${v === m ? 'selected' : ''}>${esc(n)}</option>`; return `<select id="hLook">${o('none', 'прямо')}${o('pt', 'в точку')}${o('cam', 'в камеру')}${SC.heroes.filter(q => q !== h).map(q => o('hero:' + q.id, 'на: ' + q.id)).join('')}${SC.props.map(q => o('prop:' + q.id, 'на: ' + q.id)).join('')}</select>` + (m === 'pt' ? kb('look', h.tr.look, T) : ''); })()}</div>
       ${lookMode(h) === 'pt' ? `<div class="row"><label>Высота взгляда</label><input type="number" id="hLZ" step="0.05" value="${R3(val(h.tr.look, T, 'vec', [0, 0, 1.5])[2])}"><span class="dim">точку тяни на карте</span></div>` : ''}
-      ${lookMode(h) === 'none' ? `<div class="row"><label>Голова, °</label><input type="number" id="hH" step="5" value="${st ? Math.round(st.head) : 0}">${kb('head', h.tr.head, T)}</div>` : ''}
+      ${lookMode(h) === 'none' ? `<div class="row"><label>Голова, °</label><input type="number" id="hH" step="5" value="${st ? Math.round(st.head) : 0}">${kb('head', h.tr.head, T)}</div>
+      <div class="row"><label title="Вверх-вниз: плюс — поднять голову, минус — опустить">Наклон, °</label><input type="number" id="hTl" step="5" min="-60" max="60" value="${st ? Math.round(st.pitch || 0) : 0}">${kb('tilt', h.tr.tilt || (h.tr.tilt = []), T)}</div>` : ''}
       <div class="row"><label>Корпус</label><select id="hTurn"><option value="">развернуть к…</option>${st && st.look ? '<option value="look">туда, куда смотрит</option>' : ''}<option value="cam">к камере</option>${SC.heroes.filter(q => q !== h).map(q => `<option value="hero:${esc(q.id)}">к: ${esc(q.id)}</option>`).join('')}${SC.props.map(q => `<option value="prop:${esc(q.id)}">к: ${esc(q.id)}</option>`).join('')}</select></div>
       <div class="row"><label>Цвет</label><input type="color" id="hC" value="#${h.color.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}"><label style="min-width:0">Рост, м</label><input type="number" id="hHt" step="0.05" min="0.5" max="2.3" value="${R3(heroH(h))}" style="width:64px"></div>
       <h3>Камера на героя</h3>${frameHTML('hero:' + h.id, false)}
@@ -545,6 +546,7 @@ function drawInsp() {
   });
   on('hR', 'change', e => { push(); setVal(hero(sel.id).tr.rot, T, +e.target.value); changed(); });
   on('hH', 'change', e => { push(); setVal(hero(sel.id).tr.head, T, +e.target.value); changed(); });
+  on('hTl', 'change', e => { push(); const h = hero(sel.id); h.tr.tilt = h.tr.tilt || []; setVal(h.tr.tilt, T, clamp(Math.round(+e.target.value || 0), -60, 60)); changed(); });
   on('hC', 'change', e => { push(); const v = e.target.value; hero(sel.id).color = [1, 3, 5].map(i => R3(parseInt(v.substr(i, 2), 16) / 255)); changed(true); });
   on('hLook', 'change', e => { push(); setLook(hero(sel.id), e.target.value); changed(); });
   on('hLZ', 'change', e => { push(); const h = hero(sel.id), v = val(h.tr.look, T, 'vec', [0, 0, 1.5]).slice(); v[2] = R3(+e.target.value || 0); setVal(h.tr.look, T, v); changed(); });

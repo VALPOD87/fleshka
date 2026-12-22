@@ -98,7 +98,7 @@ export function heroState(h, t, sc) {
   const hk = hsc(h); let [base, hgt] = HGT(pose, h.kid, hk);
   const nx = (h.tr.pose || []).find(k => k.t > t + 1e-6);       // плавно садится и встаёт за 0,45 с до ключа позы
   if (nx && nx.v !== 'off' && nx.t - t < 0.45) { const u = bez(SMOOTH, 1 - (nx.t - t) / 0.45), n = HGT(nx.v, h.kid, hk); base = lerp(base, n[0], u); hgt = lerp(hgt, n[1], u); }
-  const r = val(rotKeys(h), t, 'ang', 0), eyeZ = base + hgt + (h.kid ? 0.11 : 0.14); let head = val(h.tr.head, t, 'ang', 0), pitch = 0, look = null;
+  const r = val(rotKeys(h), t, 'ang', 0), eyeZ = base + hgt + (h.kid ? 0.11 : 0.14); let head = val(h.tr.head, t, 'ang', 0), pitch = Math.max(-60, Math.min(60, val(h.tr.tilt, t, 'num', 0))), look = null;      // наклон головы вручную: + вверх, − вниз
   const lk = h.tr.lookTo;
   if (sc && lk && lk.length) {          // взгляд: ключи «на кого», голова поворачивается за 0,4 с после ключа
     const dirOf = m => {
