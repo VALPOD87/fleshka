@@ -2,7 +2,7 @@
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
-import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12212318';
+import { PRESETS, SMOOTH, LINEAR, INF, ktype, refPos, bindOff, heroH, bez, val, step, seg, heroState, propState, propRot, camState, staticPos, rotKeys, migrate } from './model.js?v=12221540';
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.js';
 
 const $ = id => document.getElementById(id);
@@ -157,8 +157,13 @@ scene.add(new THREE.AmbientLight(0xffffff, 1.15));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(5.5, 7.5, 3.5); scene.add(sun);
 const V = p => new THREE.Vector3(p[0], p[2], -p[1]);
 const mat = c => new THREE.MeshLambertMaterial({ color: new THREE.Color(c[0], c[1], c[2]) });
-function meshOf(shape, size, color) {
+function meshOf(shape, size, color, src) {
   let g;
+  if (shape === 'mesh' && src && src.v && src.f) {          // готовая геометрия из Blender: v — x,y,z подряд от центра, f — треугольники
+    const p = new Float32Array(src.f.length * 3); src.f.forEach((i, n) => { p[n * 3] = src.v[i * 3]; p[n * 3 + 1] = src.v[i * 3 + 2]; p[n * 3 + 2] = -src.v[i * 3 + 1]; });
+    g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat(color)); m.material.side = THREE.DoubleSide; return m;
+  }
   if (shape === 'cyl') g = new THREE.CylinderGeometry(size[0] / 2, size[0] / 2, size[2], 24);
   else if (shape === 'sph') g = new THREE.SphereGeometry(size[0] / 2, 16, 10);
   else g = new THREE.BoxGeometry(size[0], size[2], size[1]);
@@ -167,8 +172,8 @@ function meshOf(shape, size, color) {
 let M = { statics: [], heroes: {}, props: {} }, root = null;
 function rebuild() {
   if (root) scene.remove(root);
-  root = new THREE.Group(); scene.add(root); M = { statics: [], heroes: {}, props: {} };
-  for (const s of SC.statics) { const m = meshOf(s.shape, s.size, s.color); m.position.copy(V(s.pos)); m.rotation.y = (s.rot || 0) * Math.PI / 180; root.add(m); M.statics.push([s, m]); }
+  root = new THREE.Group(); scene.add(root); scene.background = SC.sky ? new THREE.Color(...SC.sky) : new THREE.Color(0x1f2023); cam.far = SC.far || 200; M = { statics: [], heroes: {}, props: {} };
+  for (const s of SC.statics) { const m = meshOf(s.shape, s.size, s.color, s); m.position.copy(V(s.pos)); m.rotation.y = (s.rot || 0) * Math.PI / 180; root.add(m); M.statics.push([s, m]); }
   for (const h of SC.heroes) {
     const g = new THREE.Group(), w = h.kid ? 0.34 : 0.46, d = h.kid ? 0.3 : 0.34, hs = h.kid ? 0.18 : 0.23;
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), mat(h.color));
@@ -244,7 +249,7 @@ function drawMap(st) {
   };
   for (const [s, m] of M.statics) {
     const p = [m.position.x, -m.position.z];
-    if (s.size[2] < 0.03 && s.size[0] > 3) rect(p, s.size, s.rot, null, '#2c343a');
+    if (s.shape === 'mesh' || s.size[2] < 0.03 && s.size[0] > 3) rect(p, s.size, s.rot, null, '#2c343a');
     else { mx.globalAlpha = s.size[2] > 2 ? 0.9 : 0.55; rect(p, s.size, s.rot, css(s.color)); mx.globalAlpha = 1; }
   }
   for (const p of SC.props) { const q = propState(p, T); if (!q) continue; rect(q, [Math.max(p.size[0], 0.08), Math.max(p.size[1], 0.08)], propRot(p, T)[2], css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : null); }
