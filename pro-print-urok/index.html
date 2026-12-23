@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Бесплатный урок: из Blender на 3D-принтер – PRO PRINT</title>
+<meta name="description" content="Моделируем две вещи в Blender и печатаем их на 3D-принтере. Бесплатный урок Евгения Прокопчика.">
+<meta property="og:title" content="Смоделируй вещь и напечатай её – бесплатный урок">
+<meta property="og:description" content="31 минута: от замеров до готовой вещи в руках">
+<meta property="og:image" content="https://i.ytimg.com/vi/WFqI9EHVyzA/maxresdefault.jpg">
+<link rel="preconnect" href="https://static.tildacdn.com" crossorigin>
+<style>
+@font-face{font-family:Bicubik;src:url(https://static.tildacdn.com/tila3137-3164-4631-b061-336134376135/Bicubik-71qR.woff2) format("woff2");font-display:swap}
+@font-face{font-family:FeatureMono;font-weight:400;src:url(https://static.tildacdn.com/tila6663-3239-4437-b235-383766313439/FeatureMono-Regular.woff) format("woff");font-display:swap}
+@font-face{font-family:FeatureMono;font-weight:700;src:url(https://static.tildacdn.com/tila3862-3237-4134-b164-353934646130/FeatureMono-Bold.woff) format("woff");font-display:swap}
+@font-face{font-family:KelsonSansRU;font-weight:400;src:url(https://static.tildacdn.com/tila3862-3535-4836-b739-346162336166/KelsonSansRU-Normal.woff) format("woff");font-display:swap}
+:root{--o:#fb731f;--k:#000;--g:#767676;--h:Bicubik,"Arial Narrow",Arial,sans-serif;--m:FeatureMono,ui-monospace,Menlo,monospace;--t:KelsonSansRU,Arial,sans-serif}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{color:var(--k);font:400 19px/1.35 var(--t);background:#fff;background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.05) 0 1px,transparent 1px 19.2px),repeating-linear-gradient(90deg,rgba(0,0,0,.05) 0 1px,transparent 1px 19.2px)}
+a{color:inherit}
+.w{max-width:1240px;margin:0 auto;padding:26px 24px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:34px}
+.tag{display:inline-block;padding:5px 13px;white-space:nowrap;--c:linear-gradient(#000,#000);background:var(--c) 0 0/6px 1px,var(--c) 0 0/1px 6px,var(--c) 100% 0/6px 1px,var(--c) 100% 0/1px 6px,var(--c) 0 100%/6px 1px,var(--c) 0 100%/1px 6px,var(--c) 100% 100%/6px 1px,var(--c) 100% 100%/1px 6px;background-repeat:no-repeat}
+.tag.m{font:400 14px/1.4 var(--m)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:10px 30px;border-radius:5px;font:700 15px/1.25 var(--m);text-align:center;text-decoration:none;border:1px solid #272727;background:#fff;transition:.2s}
+.btn:hover{background:#000;color:#fff}
+.btn.o{background:var(--o);border-color:var(--o);color:#fff}
+.btn.o:hover{background:#000;border-color:#000;color:#fff}
+:focus-visible{outline:3px solid #000;outline-offset:3px}
+.top{display:grid;grid-template-columns:1.55fr 1fr;gap:30px;align-items:end;margin-bottom:30px}
+h1,h2{font-family:var(--h);font-weight:400;text-transform:uppercase;text-wrap:balance}
+h1{font-size:clamp(27px,3.7vw,46px);line-height:1.16}
+.dot{display:inline-block;width:.98em;height:.98em;margin-right:.3em;vertical-align:-.12em;border-radius:5px;background:radial-gradient(circle,var(--o) 0 23%,#343434 24% 52%,#000 53%)}
+.lead{text-align:right;text-wrap:pretty}
+.play{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:stretch}
+.v{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#111}
+.v iframe,.v img{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:cover}
+.v button{position:absolute;inset:0;width:100%;border:0;background:none;cursor:pointer;font:400 20px var(--t);color:#fff}
+.v button i{position:absolute;left:50%;top:50%;width:92px;height:92px;margin:-46px;border-radius:50%;background:var(--o);border:12px solid #fff;transition:.2s}
+.v button i:after{content:"";position:absolute;left:53%;top:50%;transform:translate(-50%,-50%);border-left:19px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent}
+.v button:hover i{transform:scale(1.07)}
+.ch{display:flex;flex-direction:column;gap:8px}
+.ch p{font:400 14px/1.4 var(--m);color:var(--g);margin-bottom:2px}
+.ch button{flex:1;display:grid;grid-template-columns:58px 1fr;align-items:center;gap:6px;min-height:46px;padding:8px 14px;text-align:left;font:400 17px/1.22 var(--t);color:#000;background:#fff;border:1px solid #dcdcdc;border-radius:5px;cursor:pointer;transition:.2s}
+.ch button b{font:700 14px var(--m)}
+.ch button:hover,.ch button.on{border-color:var(--o);box-shadow:inset 4px 0 0 var(--o)}
+.under{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:18px}
+.under .r{margin-left:auto;font-size:16px;color:#555}
+.course{margin-top:76px;background:#f9f7f4;border:1px solid #e6e1d9;border-radius:6px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr}
+.course .p{min-height:420px;background:#40525b url(https://static.tildacdn.com/tila3962-3536-4464-b238-666564363231/1000030157.jpg) 50% 50%/cover}
+.course .x{padding:44px 42px;display:flex;flex-direction:column;align-items:flex-start;gap:20px}
+h2{font-size:clamp(23px,2.5vw,33px);line-height:1.18}
+.tags{display:flex;flex-wrap:wrap;gap:10px}
+.course .btn{align-self:stretch;min-height:64px;font-size:18px;margin-top:auto}
+footer{display:flex;flex-wrap:wrap;gap:8px 26px;justify-content:space-between;margin-top:34px;font:400 14px/1.5 var(--m);color:#555}
+@media(max-width:960px){.top,.play,.course{grid-template-columns:minmax(0,1fr)}.lead{text-align:left}.course .p{min-height:260px;order:-1}}
+@media(max-width:560px){body{font-size:17px}.w{padding:16px 16px 40px}header{margin-bottom:26px}header .btn{padding:10px 16px;font-size:13px}.tag.m{font-size:12px;padding:5px 9px}.top{gap:16px;margin-bottom:22px}.v button i{width:72px;height:72px;margin:-36px;border-width:9px}.under .btn{width:100%}.under .r{margin-left:0}.course{margin-top:48px}.course .x{padding:28px 20px}.course .btn{font-size:16px;padding:10px 12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="w">
+<header>
+  <span class="tag m">Бесплатный урок</span>
+  <a class="btn" href="#course">О курсе</a>
+</header>
+<main>
+<div class="top">
+  <h1><span class="dot" aria-hidden="true"></span>Смоделируй вещь и&nbsp;напечатай её</h1>
+  <p class="lead">Беру обувную ложку, которую некуда повесить, делаю под неё держатель в&nbsp;Blender и&nbsp;через 40&nbsp;минут снимаю его с&nbsp;принтера.</p>
+</div>
+<div class="play">
+  <div class="v" id="v">
+    <img src="https://i.ytimg.com/vi/WFqI9EHVyzA/maxresdefault.jpg" alt="Урок: 3D-печать и создание моделей в Blender">
+    <button type="button" data-t="152" aria-label="Смотреть урок"><i></i></button>
+  </div>
+  <div class="ch" id="ch">
+    <p>Что внутри</p>
+    <button type="button" data-t="152"><b>02:32</b>Задача: снимаем размеры с вещи</button>
+    <button type="button" data-t="190"><b>03:10</b>Моделируем держатель в Blender</button>
+    <button type="button" data-t="626"><b>10:26</b>Выводим STL и готовим к печати</button>
+    <button type="button" data-t="1133"><b>18:53</b>Вторая модель: подставка со скульптингом</button>
+    <button type="button" data-t="1349"><b>22:29</b>Снимаем первую с принтера</button>
+    <button type="button" data-t="1641"><b>27:21</b>Смотрим, что напечаталось за ночь</button>
+  </div>
+</div>
+<div class="under">
+  <a class="btn" href="https://disk.yandex.ru/d/v8aSRZAShfUH2Q" target="_blank" rel="noopener">Скачать исходник урока</a>
+  <span class="r">Видео не грузится? <a href="https://www.youtube.com/watch?v=WFqI9EHVyzA&t=152s" target="_blank" rel="noopener">Открыть на YouTube</a></span>
+</div>
+<section class="course" id="course">
+  <div class="x">
+    <h2>Дальше – твои собственные вещи</h2>
+    <p>На курсе PRO PRINT пройдём весь путь: от идеи и модели до печати, шлифовки и покраски. Для дома, подарков или на продажу.</p>
+    <div class="tags"><span class="tag">18 лекций</span><span class="tag">11 часов</span><span class="tag">доступ навсегда</span></div>
+    <a class="btn o" href="https://www.newblender.ru/pro-print?utm_source=urok&utm_medium=lesson">Перейти к курсу PRO PRINT</a>
+  </div>
+  <div class="p" role="img" aria-label="Вещи, которые Женя напечатал сам"></div>
+</section>
+</main>
+<footer><span>Евгений Прокопчик, PRO PRINT</span><a href="https://t.me/new_blender" target="_blank" rel="noopener">Telegram-канал</a></footer>
+</div>
+<script>
+var v=document.getElementById('v'),b=document.querySelectorAll('#ch button');
+function play(t){
+  v.innerHTML='<iframe title="Урок по 3D-печати" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/WFqI9EHVyzA?autoplay=1&rel=0&playsinline=1&start='+t+'"></iframe>';
+  b.forEach(function(x){x.classList.toggle('on',x.dataset.t==t)});
+}
+v.querySelector('button').onclick=function(){play(this.dataset.t)};
+b.forEach(function(x){x.onclick=function(){play(x.dataset.t);if(innerWidth<961)v.scrollIntoView({block:'center'})}});
+</script>
+</body>
+</html>
