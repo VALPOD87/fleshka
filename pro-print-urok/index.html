@@ -105,10 +105,15 @@ footer{display:flex;flex-wrap:wrap;gap:8px 26px;justify-content:space-between;ma
 <script>
 var v=document.getElementById('v'),b=document.querySelectorAll('#ch button');
 function play(t){
-  v.innerHTML='<iframe title="Урок по 3D-печати" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/WFqI9EHVyzA?autoplay=1&rel=0&playsinline=1&start='+t+'"></iframe>';
+  v.innerHTML='<iframe title="Урок по 3D-печати" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/'+ID+'?autoplay=1&rel=0&playsinline=1&start='+t+'"></iframe>';
   b.forEach(function(x){x.classList.toggle('on',x.dataset.t==t)});
 }
 v.querySelector('button').onclick=function(){play(this.dataset.t)};
+/* Другие уроки: ?urok=hardsurface или ?urok=blender */
+var ID='WFqI9EHVyzA',L={pechat:['WFqI9EHVyzA','Смоделируй вещь и напечатай её'],hardsurface:['Y1Aq5ulDB1w','Ленивый Hard Surface в Blender','35 минут практики: сложная форма без долгой ручной работы.'],blender:['DDqgF3Wkt-0','Моделирование в Blender с нуля','Первый урок бесплатного курса для начинающих.']},K=new URLSearchParams(location.search).get('urok');
+if(L[K]&&K!='pechat'){ID=L[K][0];document.querySelector('h1').lastChild.nodeValue=L[K][1];document.querySelector('.lead').textContent=L[K][2];v.querySelector('img').src='https://i.ytimg.com/vi/'+ID+'/maxresdefault.jpg';v.querySelector('button').dataset.t=0;
+document.querySelector('.under .btn').remove();document.querySelector('.under a').href='https://www.youtube.com/watch?v='+ID;
+document.getElementById('ch').innerHTML='<p>Все уроки</p>'+Object.keys(L).map(function(k){return '<a class="btn" style="flex:1;justify-content:flex-start;text-align:left;font:400 17px/1.25 var(--t);border-color:'+(k==K?'var(--o)':'#dcdcdc')+'" href="?urok='+k+'">'+L[k][1]+'</a>'}).join('');b=[]}
 b.forEach(function(x){x.onclick=function(){play(x.dataset.t);if(innerWidth<961)v.scrollIntoView({block:'center'})}});
 </script>
 </body>
