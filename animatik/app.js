@@ -1,4 +1,4 @@
-// Аниматика VALPOD — редактор болванки: карта сверху, вид камеры, таймлайн с ключами по параметрам.
+// Аниматика by VALPOD — редактор болванки: карта сверху, вид камеры, таймлайн с ключами по параметрам.
 // Координаты сцены как в Blender: x, y — пол, z — вверх. Время ключей героев и предметов — от начала ролика,
 // ключей камеры — от начала её шота, всё в секундах.
 import * as THREE from 'three';
@@ -240,7 +240,7 @@ function drawPath(keys, at) {         // путь по ключам: выбор�
   }
   mx.stroke();
 }
-function drawPathKey(k, kx, ky, on) { const q = (on ? 5 : 3.5) * DPR; mx.fillStyle = on ? '#27d3e6' : '#ffd23c'; if (k.sm) { mx.beginPath(); mx.arc(kx, ky, q * 1.15, 0, 7); mx.fill(); } else mx.fillRect(kx - q, ky - q, q * 2, q * 2); }
+function drawPathKey(k, kx, ky, on) { const q = (on ? 5 : 3.5) * DPR; mx.fillStyle = on ? '#31f1fc' : '#ffd23c'; if (k.sm) { mx.beginPath(); mx.arc(kx, ky, q * 1.15, 0, 7); mx.fill(); } else mx.fillRect(kx - q, ky - q, q * 2, q * 2); }
 function pathKeyAt(px, py) {           // ключ пути на карте под курсором: камера шота, выбранный герой или предмет
   const out = [], sh = shotAt(T);
   if (sel && sel.kind === 'cam') for (const k of sh.s.tr.pos) { const o = bindOff(sh.s, 'pos', k.t, SC, sh.start); out.push([k, ...w2s(k.v[0] + o[0], k.v[1] + o[1])]); }
@@ -270,7 +270,7 @@ function drawMap(st) {
   for (const p of SC.props) { const q = propState(p, T); if (!q) continue; rect(q, [Math.max(p.size[0], 0.08), Math.max(p.size[1], 0.08)], propRot(p, T)[2], css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : null); }
   const c = st.c, [cx, cy] = w2s(c.pos[0], c.pos[1]), [ax, ay] = w2s(c.aim[0], c.aim[1]);
   const ang = Math.atan2(c.aim[1] - c.pos[1], c.aim[0] - c.pos[0]), half = Math.atan(18 / c.lens), R = 6 * MV.k * DPR;
-  mx.fillStyle = 'rgba(39,211,230,.07)'; mx.strokeStyle = 'rgba(39,211,230,.55)'; mx.beginPath(); mx.moveTo(cx, cy);
+  mx.fillStyle = 'rgba(49,241,252,.07)'; mx.strokeStyle = 'rgba(49,241,252,.55)'; mx.beginPath(); mx.moveTo(cx, cy);
   mx.lineTo(cx + Math.cos(ang + half) * R, cy - Math.sin(ang + half) * R); mx.lineTo(cx + Math.cos(ang - half) * R, cy - Math.sin(ang - half) * R); mx.closePath(); mx.fill(); mx.stroke();
   mx.setLineDash([4, 4]); mx.beginPath(); mx.moveTo(cx, cy); mx.lineTo(ax, ay); mx.stroke(); mx.setLineDash([]);
   if (sel && sel.kind === 'cam' && st.sh.s.tr.pos.length > 1) {        // путь камеры
@@ -279,8 +279,8 @@ function drawMap(st) {
     drawPath(cs.tr.pos, t => CS(cs, t).pos);
     for (const [k, kx, ky] of wk) drawPathKey(k, kx, ky, selIn(cs.tr.pos).includes(k));
   }
-  mx.fillStyle = '#27d3e6'; mx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
-  mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; mx.fill();
+  mx.fillStyle = '#31f1fc'; mx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
+  mx.beginPath(); mx.arc(ax, ay, 5 * DPR, 0, 7); mx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#31f1fc'; mx.fill();
   if (sel && sel.kind === 'prop') { const p = prop(sel.id); if (p && p.tr.pos.length > 1) { mx.strokeStyle = 'rgba(255,210,60,.6)'; drawPath(p.tr.pos, t => val(p.tr.pos, t, 'vec')); const sk = selIn(p.tr.pos); for (const k of p.tr.pos) { const [kx, ky] = w2s(k.v[0], k.v[1]); drawPathKey(k, kx, ky, sk.includes(k)); } } }
   mx.font = `${11 * DPR}px sans-serif`; mx.textAlign = 'center';
   for (const h of SC.heroes) {
@@ -320,9 +320,9 @@ function drawSide(st) {
   }
   for (const p of SC.props) { const q = propState(p, T); if (!q) continue; box(q[a], q[2], Math.max(p.size[a], 0.05), Math.max(p.size[2], 0.05), css(p.color), sel && sel.kind === 'prop' && sel.id === p.id ? '#fff' : '#0006'); }
   const c = st.c, [cx, cy] = v2s(c.pos[a], c.pos[2]), [ax, ay] = v2s(c.aim[a], c.aim[2]);
-  sx.strokeStyle = 'rgba(39,211,230,.55)'; sx.setLineDash([4, 4]); sx.beginPath(); sx.moveTo(cx, cy); sx.lineTo(ax, ay); sx.stroke(); sx.setLineDash([]);
-  sx.fillStyle = '#27d3e6'; sx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
-  sx.beginPath(); sx.arc(ax, ay, 5 * DPR, 0, 7); sx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#27d3e6'; sx.fill();
+  sx.strokeStyle = 'rgba(49,241,252,.55)'; sx.setLineDash([4, 4]); sx.beginPath(); sx.moveTo(cx, cy); sx.lineTo(ax, ay); sx.stroke(); sx.setLineDash([]);
+  sx.fillStyle = '#31f1fc'; sx.fillRect(cx - 7 * DPR, cy - 5 * DPR, 14 * DPR, 10 * DPR);
+  sx.beginPath(); sx.arc(ax, ay, 5 * DPR, 0, 7); sx.fillStyle = sel && sel.kind === 'cam' ? '#fff' : '#31f1fc'; sx.fill();
 }
 function sideHit(px, py) {
   const [hv, z] = s2v(px, py), tol = 12 / MV.k, a = SV.a, sh = shotAt(T), c = CS(sh.s, sh.ts);
@@ -456,7 +456,7 @@ function drawList() {
     if (sel && sel.kind === kind && sel.id === id) li.className = 'sel';
     li.onclick = () => { sel = { kind, id }; selKey = null; drawList(); drawInsp(); frame(); }; ul.appendChild(li);
   };
-  add('cam', undefined, 'Камера шота', '#27d3e6');
+  add('cam', undefined, 'Камера шота', '#31f1fc');
   for (const h of SC.heroes) add('hero', h.id, h.id, css(h.color));
   for (const p of SC.props) add('prop', p.id, p.id, css(p.color));
 }
@@ -605,7 +605,7 @@ function drawCurve(cv, e, pad, handles) {
   else for (let i = 0; i <= 40; i++) { const u = i / 40, v = bez(e, u); i ? x.lineTo(X(u), Y(v)) : x.moveTo(X(u), Y(v)); }
   x.stroke(); x.lineWidth = 1;
   if (handles && e !== 'hold') {
-    x.strokeStyle = '#27d3e6'; x.fillStyle = '#27d3e6';
+    x.strokeStyle = '#31f1fc'; x.fillStyle = '#31f1fc';
     for (const [px, py, qx, qy] of [[0, 0, e[0], e[1]], [1, 1, e[2], e[3]]]) { x.beginPath(); x.moveTo(X(px), Y(py)); x.lineTo(X(qx), Y(qy)); x.stroke(); x.beginPath(); x.arc(X(qx), Y(qy), 6, 0, 7); x.fill(); }
   }
   return { w, h, pad };
@@ -711,7 +711,7 @@ function drawLanes(y0, W) {          // строки титров и звука 
   lane('sub', 18, 'Титры');
   (SC.subs || []).forEach((q, i) => {
     const x = t2x(q.t), w = Math.max(3, q.d * TV.pps), l = LANES[0], on = selClip && selClip.kind === 'sub' && selClip.i === i;
-    tx.fillStyle = on ? '#27d3e6' : '#4a5560'; tx.fillRect(x, l.y + 1, w - 1, l.h - 2);
+    tx.fillStyle = on ? '#31f1fc' : '#4a5560'; tx.fillRect(x, l.y + 1, w - 1, l.h - 2);
     tx.save(); tx.beginPath(); tx.rect(x, l.y, w - 2, l.h); tx.clip(); tx.fillStyle = on ? '#04252a' : '#e6e9ec'; tx.fillText(q.text.replace(/\n/g, ' '), x + 4, l.y + l.h / 2 + 1); tx.restore();
   });
   (SC.audio || []).forEach((a, i) => {
@@ -719,7 +719,7 @@ function drawLanes(y0, W) {          // строки титров и звука 
     const l = LANES[LANES.length - 1], d = AUD.get(a.id), on = selClip && selClip.kind === 'aud' && selClip.i === i, x0 = t2x(a.t), w = a.dur * TV.pps, mid = l.y + l.h / 2;
     tx.fillStyle = on ? '#1f4c55' : '#20303a'; tx.fillRect(x0, l.y + 1, w, l.h - 2);
     if (!d) { tx.fillStyle = '#ffb14a'; tx.fillText('файла нет в этом браузере — кликни дважды, чтобы выбрать', Math.max(x0, LBL) + 6, mid); return; }
-    tx.fillStyle = a.mute ? '#55616b' : (on ? '#27d3e6' : '#6fb7c4');
+    tx.fillStyle = a.mute ? '#55616b' : (on ? '#31f1fc' : '#6fb7c4');
     const xa = Math.max(LBL, Math.floor(x0)), xb = Math.min(W, Math.ceil(x0 + w)), g = a.gain === undefined ? 1 : a.gain;
     for (let x = xa; x < xb; x++) { const i0 = Math.floor((x - x0) / TV.pps * 100), i1 = Math.max(i0 + 1, Math.floor((x + 1 - x0) / TV.pps * 100)); let m = 0; for (let j = i0; j < i1 && j < d.peaks.length; j++) if (d.peaks[j] > m) m = d.peaks[j]; const hh = Math.min(l.h / 2 - 1, m * g * (l.h / 2 - 1)); tx.fillRect(x, mid - hh, 1, Math.max(1, hh * 2)); }
   });
@@ -893,9 +893,9 @@ function drawGraph() {
   for (const h of hs) {                // ручки: линия от точки ключа до ручки
     const k = h.side === 'out' ? h.g.a : h.g.b, kx = X(k.t), x = X(h.t), y = Y(h.v), on = GD && GD.h === h.key;
     gx.strokeStyle = '#d6dbe0'; gx.beginPath(); gx.moveTo(kx, y); gx.lineTo(x, y); gx.stroke();
-    gx.beginPath(); gx.arc(x, y, on ? 5 : 4, 0, 7); gx.fillStyle = on ? '#27d3e6' : '#ffd23c'; gx.fill(); GH.push({ ...h, x, y, kx });
+    gx.beginPath(); gx.arc(x, y, on ? 5 : 4, 0, 7); gx.fillStyle = on ? '#31f1fc' : '#ffd23c'; gx.fill(); GH.push({ ...h, x, y, kx });
   }
-  for (const k of keys) { const x = X(k.t), sel1 = multi.has(k); gx.fillStyle = sel1 ? '#27d3e6' : '#fff'; gx.beginPath(); gx.moveTo(x, H - PB - 5); gx.lineTo(x + 5, H - PB); gx.lineTo(x, H - PB + 5); gx.lineTo(x - 5, H - PB); gx.closePath(); gx.fill(); }
+  for (const k of keys) { const x = X(k.t), sel1 = multi.has(k); gx.fillStyle = sel1 ? '#31f1fc' : '#fff'; gx.beginPath(); gx.moveTo(x, H - PB - 5); gx.lineTo(x + 5, H - PB); gx.lineTo(x, H - PB + 5); gx.lineTo(x - 5, H - PB); gx.closePath(); gx.fill(); }
   const px = X(T - o.off); if (px >= PL && px <= W - PR) { gx.strokeStyle = '#ff5a4a'; gx.beginPath(); gx.moveTo(px, PT); gx.lineTo(px, H - PB); gx.stroke(); }
 }
 function gpos(e) { const r = gcv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
@@ -1014,7 +1014,7 @@ function drawTL() {
   ROWS.forEach((r, i) => { tx.fillStyle = i ? '#aab3bb' : '#e6e9ec'; tx.fillText(i ? TRACKS[o.kind].find(d => d[0] === r.n)[1] : (o.name.length > 8 ? o.name.slice(0, 7) + '…' : o.name), 8, r.y); });
   if (ROWS.length) { const y = ROWS[0].y; tx.fillStyle = '#e6e9ec'; for (const [x, d] of [[LBL - 34, -1], [LBL - 16, 1]]) { tx.beginPath(); tx.moveTo(x - 4 * d, y - 5); tx.lineTo(x + 4 * d, y); tx.lineTo(x - 4 * d, y + 5); tx.closePath(); tx.fill(); tx.fillRect(x + 4 * d - (d > 0 ? 0 : 1.5), y - 5, 1.5, 10); } }
   const px = t2x(T); if (px >= LBL) { tx.fillStyle = '#ff5a4d'; tx.fillRect(px - 1, 0, 2, H); }
-  if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(39,211,230,.12)'; tx.strokeStyle = '#27d3e6'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
+  if (BOX) { const [a, b, c, d] = BOX; tx.fillStyle = 'rgba(49,241,252,.12)'; tx.strokeStyle = '#31f1fc'; tx.fillRect(a, b, c - a, d - b); tx.strokeRect(a, b, c - a, d - b); }
   function diamond(x, y, on, sum, tin, tout) {
     const r = sum ? 5 : 6; tx.beginPath();
     for (const [d, t] of [[-1, tin], [1, tout]]) {
@@ -1022,11 +1022,11 @@ function drawTL() {
       const P = t === 'hold' ? [[0, -r + 1], [r - 1, -r + 1], [r - 1, r - 1], [0, r - 1]] : t === 'bez' ? [[0, -r], [r - 1, -r], [r * 0.3, 0], [r - 1, r], [0, r]] : [[0, -r], [r, 0], [0, r]];
       P.forEach(([px, py], i) => i ? tx.lineTo(x + d * px, y + py) : tx.moveTo(x + d * px, y + py)); tx.closePath();
     }
-    tx.fillStyle = on ? '#27d3e6' : (sum ? '#c9d0d6' : '#fff'); tx.fill();
+    tx.fillStyle = on ? '#31f1fc' : (sum ? '#c9d0d6' : '#fff'); tx.fill();
   }
   if (HOVCUT >= 0 && HOVCUT < SC.shots.length) {          // кружок с плюсом на склейке: вставить шот
     let a = 0; for (let j = 0; j <= HOVCUT; j++) a += SC.shots[j].dur; const x = t2x(a), y = yS + hS / 2;
-    if (x > LBL) { tx.beginPath(); tx.arc(x, y, 8, 0, 7); tx.fillStyle = '#27d3e6'; tx.fill(); tx.strokeStyle = '#04252a'; tx.lineWidth = 2; tx.beginPath(); tx.moveTo(x - 4, y); tx.lineTo(x + 4, y); tx.moveTo(x, y - 4); tx.lineTo(x, y + 4); tx.stroke(); tx.lineWidth = 1; }
+    if (x > LBL) { tx.beginPath(); tx.arc(x, y, 8, 0, 7); tx.fillStyle = '#31f1fc'; tx.fill(); tx.strokeStyle = '#04252a'; tx.lineWidth = 2; tx.beginPath(); tx.moveTo(x - 4, y); tx.lineTo(x + 4, y); tx.moveTo(x, y - 4); tx.lineTo(x, y + 4); tx.stroke(); tx.lineWidth = 1; }
   }
   drawTL.yS = yS; drawTL.hS = hS; placeKbar();
 }

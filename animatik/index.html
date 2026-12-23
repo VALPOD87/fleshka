@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Аниматика VALPOD</title>
+<title>Аниматика by VALPOD</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
-  :root { --bg:#111417; --panel:#191d21; --line:#2a3036; --text:#e6e9ec; --dim:#8a939c; --acc:#27d3e6; --key:#ffd23c; }
+  :root { --bg:#111417; --panel:#191d21; --line:#2a3036; --text:#e6e9ec; --dim:#8a939c; --acc:#31f1fc; --key:#ffd23c; }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.35 -apple-system,"Segoe UI",Roboto,Arial,sans-serif; overflow:hidden; }
   button, select, input { font:inherit; color:var(--text); background:#232930; border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
@@ -16,6 +17,7 @@
   #app { display:grid; grid-template-rows:auto 1fr 236px; height:100%; }
   #bar { display:flex; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   button:disabled { opacity:.4; cursor:default; }
+  #logo { flex:none; margin-right:10px; } #logo svg { display:block; } #logo span { display:flex; align-items:center; gap:5px; margin-top:5px; color:var(--dim); font-size:9px; line-height:8px; }
   #bar .sp { flex:1; } #bar b { margin-right:8px; letter-spacing:.04em; }
   #mid { display:grid; grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr) 250px; min-height:0; }
   #mapWrap, #viewWrap { position:relative; min-width:0; min-height:0; border-right:1px solid var(--line); }
@@ -34,7 +36,7 @@
   .gd b { position:absolute; left:8px; top:8px; padding:1px 5px; font-size:11px; background:var(--acc); color:#04252a; border-radius:3px; }
   #rbar { position:absolute; right:8px; bottom:8px; display:flex; gap:4px; } #rbar button { padding:2px 8px; font-size:12px; } #rbar button.on { background:var(--acc); color:#04252a; }
   #plate { position:absolute; left:0; top:0; right:0; padding:6px 10px; background:rgba(15,15,18,.4); pointer-events:none; }
-  #kchip { position:absolute; left:8px; top:8px; padding:3px 9px; background:#27d3e6; color:#04252a; font-size:12px; border-radius:4px; pointer-events:none; }
+  #kchip { position:absolute; left:8px; top:8px; padding:3px 9px; background:#31f1fc; color:#04252a; font-size:12px; border-radius:4px; pointer-events:none; }
   #sub { position:absolute; left:50%; bottom:4%; transform:translateX(-50%); max-width:86%; padding:4px 12px; background:rgba(15,15,18,.6); color:#fff; font-size:16px; text-align:center; white-space:pre-wrap; cursor:text; outline:none; }
   #sub.ed { background:rgba(15,15,18,.85); box-shadow:0 0 0 2px var(--acc); min-width:120px; }
   #plate b { display:block; } #plate span { color:#d8dcdf; }
@@ -79,17 +81,17 @@
 <div id="kbar"></div><button id="bGraph" title="Графики скорости ключей, как Graph Editor в AE">Графики</button><div id="graph" style="display:none"><div id="gsplit" title="Тяни, чтобы изменить ширину"></div><div id="ghead"><div id="gtabs"></div><span class="dim">ручки: влияние и скорость · Option — тянуть одну сторону</span></div><canvas id="gcv"></canvas></div><div id="modal"></div><div id="prog"></div>
 <div id="app">
   <div id="bar">
-    <b>АНИМАТИКА</b>
+    <div id="logo" role="img" aria-label="Аниматика by VALPOD"><svg viewBox="0 0 2431 137" height="11.5" fill="#31F1FC"><path transform="translate(0 0)" fill-rule="evenodd" d="M0 137L111 0H181L292 137H222L206 117H86L70 137ZM146 43L118 78H175Z"/><path transform="translate(299 0)" fill-rule="evenodd" d="M0 0H62V45H174V0H236V137H174V92H62V137H0Z"/><path transform="translate(550 0)" fill-rule="evenodd" d="M0 0H62V84L182 0H244V137H182V53L62 137H0Z"/><path transform="translate(809 0)" fill-rule="evenodd" d="M0 137V0H68L150 72L232 0H300V137H238V76L160 137H140L62 76V137Z"/><path transform="translate(1116 0)" fill-rule="evenodd" d="M0 137L111 0H181L292 137H222L206 117H86L70 137ZM146 43L118 78H175Z"/><path transform="translate(1374 0)" fill-rule="evenodd" d="M0 0H236V47H149V137H87V47H0Z"/><path transform="translate(1625 0)" fill-rule="evenodd" d="M0 0H62V84L182 0H244V137H182V53L62 137H0Z"/><path transform="translate(1884 0)" fill-rule="evenodd" d="M0 0H62V45H98L160 0H252L156 68.5L252 137H160L98 92H62V137H0Z"/><path transform="translate(2139 0)" fill-rule="evenodd" d="M0 137L111 0H181L292 137H222L206 117H86L70 137ZM146 43L118 78H175Z"/></svg><span>by <svg viewBox="0 0 1563 157" height="7"><path fill="#e6e9ec" fill-rule="evenodd" d="M1064.7 144.4C1041.7 138.9 1020.5 116.4 1015.5 92.5C1009.2 62.4 1024.1 31.1 1051.0 17.5C1065.6 10.2 1060.0 10.6 1144.5 10.2C1195.5 10.0 1222.7 10.3 1227.4 11.0C1264.3 16.7 1290.4 55.0 1282.6 92.0C1277.3 117.2 1255.2 140.0 1231.2 144.9C1222.6 146.7 1072.2 146.2 1064.7 144.4ZM63.4 78.8C34.3 42.9 10.4 13.2 10.2 12.8C10.0 12.4 24.9 12.0 43.3 12.0L76.7 12.0L113.0 56.8C132.9 81.4 149.6 101.6 150.0 101.8C150.4 101.9 167.1 81.8 187.1 57.1L223.5 12.1L256.8 12.0C278.2 12.0 290.0 12.4 289.8 13.0C289.6 13.5 265.9 43.2 237.0 78.9L184.5 143.9L150.4 143.9L116.2 144.0L63.4 78.8ZM276.3 78.2L329.6 12.5L363.5 12.5L397.5 12.5L436.8 61.0C458.4 87.7 482.4 117.3 490.1 126.7L504.0 144.0L470.3 144.0L436.5 143.9L428.7 134.5L421.0 125.0L363.5 125.0L306.0 125.0L298.3 134.5L290.5 144.0L256.8 144.0L223.0 144.0L276.3 78.2ZM512.0 78.0L512.0 12.0L541.5 12.2L571.1 12.5L571.3 55.5L571.5 98.5L654.8 98.8L738.0 99.0L738.0 121.5L738.0 144.0L625.0 144.0L512.0 144.0L512.0 78.0ZM753.2 78.2L753.5 12.5L858.0 12.5C974.1 12.5 966.1 12.1 978.7 19.1C1014.1 39.0 1012.3 95.0 975.7 112.4C964.2 117.9 962.9 118.0 884.8 118.0L813.0 118.0L813.0 131.0L813.0 144.0L783.0 144.0L753.0 144.0L753.2 78.2ZM1295.0 78.0L1295.0 11.9L1396.8 12.2C1511.0 12.6 1501.2 11.9 1517.3 20.2C1542.7 33.4 1556.8 64.1 1550.6 92.4C1546.4 111.2 1532.8 128.7 1516.0 136.8C1500.5 144.4 1507.2 144.0 1395.3 144.0L1295.0 144.0L1295.0 78.0ZM1428.8 93.4C1470.5 84.4 1497.4 78.2 1496.3 77.8C1495.3 77.4 1464.8 70.7 1428.5 63.0C1392.2 55.2 1360.8 48.5 1358.8 48.0L1355.0 47.2L1355.0 78.2L1355.0 109.2L1357.2 108.8C1358.5 108.5 1390.7 101.6 1428.8 93.4ZM1213.6 95.1C1226.9 89.0 1227.8 69.7 1215.0 62.2L1210.5 59.5L1149.0 59.5L1087.5 59.5L1083.2 62.0C1069.9 69.6 1070.7 88.7 1084.5 95.1C1090.7 98.0 1207.3 98.0 1213.6 95.1ZM390.0 87.2C390.0 86.1 364.5 54.7 363.6 54.8C362.6 54.8 337.0 86.2 337.0 87.2C337.0 87.7 348.9 88.0 363.5 88.0C378.1 88.0 390.0 87.7 390.0 87.2ZM940.5 71.6C944.4 69.9 945.9 66.3 944.4 62.1C942.6 57.1 941.0 57.0 874.6 57.2L813.5 57.5L813.2 63.9C813.0 67.4 813.1 70.9 813.4 71.6C814.2 73.7 935.5 73.6 940.5 71.6Z"/></svg></span></div>
     <button id="bPlay" title="Пробел">▶ Играть</button>
-    <button id="bFit" title="Показать весь таймлайн. Клавиша \">⤢ Весь таймлайн</button>
+    <button id="bFit" title="Показать весь таймлайн. Клавиша \" aria-label="Весь таймлайн">⤢</button>
     <button id="bHero">+ Персонаж</button>
     <button id="bProp">+ Предмет</button>
     <button id="bShot">+ Шот с камерой</button>
     <button id="bAud" title="Звуковая дорожка: голос, музыка">+ Звук</button>
     <button id="bSub" title="Реплика внизу кадра с текущего места">+ Титр</button>
     <button id="bDelKey" title="Delete">Удалить ключ</button>
-    <button id="bUndo" title="Cmd+Z">Отменить</button>
-    <button id="bRedo" title="Cmd+Shift+Z">Вернуть</button>
+    <button id="bUndo" title="Отменить. Cmd+Z" aria-label="Отменить">↶</button>
+    <button id="bRedo" title="Вернуть. Cmd+Shift+Z" aria-label="Вернуть">↷</button>
     <span class="sp"></span>
     <span id="fname" class="dim"></span><span id="tc" style="color:var(--dim)"></span>
     <button id="bNew">Новая</button>
@@ -115,6 +117,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12230040"></script>
+<script type="module" src="./app.js?v=12230955"></script>
 </body>
 </html>
