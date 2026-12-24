@@ -30,6 +30,7 @@
   #viewWrap.ru { padding:18px 0 0 18px; } #viewWrap.ru #viewBox { max-height:100%; }
   #ruX, #ruY { position:absolute; display:none; } .ru #ruX, .ru #ruY { display:block; }
   #ruX { left:0; top:-18px; width:100%; height:18px; cursor:ns-resize; } #ruY { left:-18px; top:0; width:18px; height:100%; cursor:ew-resize; }
+  #grid { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; } #grid * { fill:none; vector-effect:non-scaling-stroke; } #grid .sh * { stroke:rgba(0,0,0,.45); stroke-width:3; } #grid .ln * { stroke:rgba(255,255,255,.8); stroke-width:1; }
   #gdl { position:absolute; inset:0; pointer-events:none; overflow:hidden; } .gd { position:absolute; pointer-events:auto; }
   .gd.x { top:0; bottom:0; width:7px; margin-left:-3px; cursor:ew-resize; background:linear-gradient(var(--acc),var(--acc)) 3px 0/1px 100% no-repeat; }
   .gd.y { left:0; right:0; height:7px; margin-top:-3px; cursor:ns-resize; background:linear-gradient(var(--acc),var(--acc)) 0 3px/100% 1px no-repeat; }
@@ -105,7 +106,7 @@
   <div id="mid">
     <div id="mapWrap"><div id="vsw"><button id="bHome" title="Вернуть вид: масштаб и центр по камере шота. Клавиша 0">⌖ Сброс вида</button><button data-view="top" class="on" title="Клавиша 1">Сверху</button><button data-view="front" title="Клавиша 2">Спереди</button><button data-view="side" title="Клавиша 3">Сбоку</button></div><div class="pane" id="pTop" style="flex:1"><canvas id="map"></canvas><div class="hint">Клик по персонажу — выбрать, клик в пустое место — идёт туда. Колесо — масштаб, правая кнопка — двигать вид. G, R, S — двигать, вращать, размер; B — удалить. 1, 2, 3 — вид сверху, спереди, сбоку; 0 — сбросить вид.</div></div><div class="pane" id="pSide" style="flex:1;display:none"><canvas id="side2"></canvas><div class="hint">Тяни предмет или камеру — меняется высота и положение вдоль вида. Колесо — масштаб, правая кнопка — двигать вид.</div></div></div>
     <div class="split" data-split="map" title="Тяни, чтобы изменить ширину. Двойной клик — как было"></div>
-    <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div><div id="sub" title="Двойной клик — править текст. Enter — готово, Shift+Enter — новая строка, Esc — отмена"></div><div id="kchip" style="display:none"></div><div id="gdl"></div><canvas id="ruX" title="Потяни отсюда вниз — горизонтальная направляющая"></canvas><canvas id="ruY" title="Потяни отсюда вправо — вертикальная направляющая"></canvas></div><div id="rbar"><button id="bRul" title="Линейки. Клавиша L">Линейки</button><button id="bGde" title="Показать или спрятать направляющие. Клавиша ;">Направляющие</button></div></div>
+    <div id="viewWrap"><div id="viewBox"><canvas id="view"></canvas><div id="plate"></div><div id="sub" title="Двойной клик — править текст. Enter — готово, Shift+Enter — новая строка, Esc — отмена"></div><div id="kchip" style="display:none"></div><svg id="grid" viewBox="0 0 1280 720" preserveAspectRatio="none" aria-hidden="true"></svg><div id="gdl"></div><canvas id="ruX" title="Потяни отсюда вниз — горизонтальная направляющая"></canvas><canvas id="ruY" title="Потяни отсюда вправо — вертикальная направляющая"></canvas></div><div id="rbar"><button id="bRul" title="Линейки. Клавиша L">Линейки</button><button id="bGde" title="Показать или спрятать направляющие. Клавиша ;">Направляющие</button><button id="bThr" title="Сетка по третям. Клавиша T">Трети</button><button id="bSaf" title="Сейф-зоны как в Premiere: внешняя рамка — действие (90%), внутренняя — титры (80%). Клавиша F">Сейф-зоны</button></div></div>
     <div class="split" data-split="side" title="Тяни, чтобы изменить ширину. Двойной клик — как было"></div>
     <div id="side">
       <h3>Объекты</h3>
@@ -117,6 +118,6 @@
   <canvas id="tl"></canvas>
 </div>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
-<script type="module" src="./app.js?v=12230955"></script>
+<script type="module" src="./app.js?v=12241130"></script>
 </body>
 </html>

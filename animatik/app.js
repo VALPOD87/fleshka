@@ -737,10 +737,17 @@ function clipHit(px, py) {
 function addSub(t) { push(); SC.subs = SC.subs || []; const nx = SC.subs.filter(q => q.t > t).sort((a, b) => a.t - b.t)[0], d = Math.max(0.3, Math.min(2.5, nx ? nx.t - t : 9)); const q = { t: R3(t), d: R3(d), text: 'Реплика' }; SC.subs.push(q); SC.subs.sort((a, b) => a.t - b.t); selClip = { kind: 'sub', i: SC.subs.indexOf(q) }; changed(); setTimeout(() => { const e = $('cText'); if (e) { e.focus(); e.select(); } }, 30); }
 // ---------- линейки и направляющие в кадре, как в Premiere и AE ----------
 // SC.guides: [{ a: 'x' | 'y', p }] — p в пикселях кадра 1280×720. В рендер не попадают: это слой поверх окна.
-const FW = 1280, FH0 = 720, RU = { on: false, guides: true }; let GDR = null, RUM = null;
+const FW = 1280, FH0 = 720, RU = { on: false, guides: true, thirds: false, safe: false }; let GDR = null, RUM = null;
 try { Object.assign(RU, JSON.parse(localStorage.getItem('anim_rulers') || '{}')); } catch (e) { }
 const ruSave = () => { try { localStorage.setItem('anim_rulers', JSON.stringify(RU)); } catch (e) { } };
-function ruApply() { $('viewWrap').classList.toggle('ru', RU.on); $('bRul').classList.toggle('on', RU.on); $('bGde').classList.toggle('on', RU.guides); resize(); }
+function ruApply() { $('viewWrap').classList.toggle('ru', RU.on); $('bRul').classList.toggle('on', RU.on); $('bGde').classList.toggle('on', RU.guides); $('bThr').classList.toggle('on', RU.thirds); $('bSaf').classList.toggle('on', RU.safe); drawGrid(); resize(); }
+// трети и сейф-зоны — тоже слой поверх окна, в рендер не попадают. Зоны как в Premiere: 90% кадра — действие, 80% — титры
+function drawGrid() {
+  const W = FW, H = FH0, zone = (k, c) => `<rect class="${c}" x="${W * (1 - k) / 2}" y="${H * (1 - k) / 2}" width="${W * k}" height="${H * k}"/>`; let d = '';
+  if (RU.thirds) d += `<path d="M${W / 3} 0V${H}M${W * 2 / 3} 0V${H}M0 ${H / 3}H${W}M0 ${H * 2 / 3}H${W}"/>`;
+  if (RU.safe) d += zone(0.9, 'act') + zone(0.8, 'ttl') + `<path d="M${W / 2 - 18} ${H / 2}h36M${W / 2} ${H / 2 - 18}v36M${W / 2} 0v22M${W / 2} ${H}v-22M0 ${H / 2}h22M${W} ${H / 2}h-22"/>`;
+  $('grid').innerHTML = d && `<g class="sh">${d}</g><g class="ln">${d}</g>`;
+}
 function drawRulers() {
   const box = $('gdl'), gs = RU.guides ? SC.guides || [] : [], sig = JSON.stringify(gs) + (GDR ? GDR.i : '');
   if (box.dataset.sig !== sig) {
@@ -781,6 +788,8 @@ window.addEventListener('mouseup', () => {
 });
 $('bRul').onclick = () => { RU.on = !RU.on; ruSave(); ruApply(); };
 $('bGde').onclick = () => { RU.guides = !RU.guides; ruSave(); ruApply(); };
+$('bThr').onclick = () => { RU.thirds = !RU.thirds; ruSave(); ruApply(); };
+$('bSaf').onclick = () => { RU.safe = !RU.safe; ruSave(); ruApply(); };
 // ---------- правка титра прямо в кадре ----------
 let SUBED = null;                      // { q, old } — титр, который сейчас правят в кадре
 const subEl = $('sub');
@@ -1351,6 +1360,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyB') { e.preventDefault(); return delSel(); }
   if (e.code === 'KeyL') return $('bRul').click();
   if (e.code === 'Semicolon') return $('bGde').click();
+  if (e.code === 'KeyT') return $('bThr').click();
+  if (e.code === 'KeyF') return $('bSaf').click();
   if (e.code === 'Digit0' || e.code === 'Home') return resetView();
   if (e.code === 'Backslash') { fitTL(); return frame(); }
   if (e.code === 'KeyJ') return keyNav(-1);
